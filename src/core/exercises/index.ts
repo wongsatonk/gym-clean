@@ -38,6 +38,8 @@ export {
   otherSide,
   type OneSidedCopy,
 } from './oneSided';
+// 2026-11-18: lifts from his imported log (history and Library only, never picked by the coach).
+export { HISTORY_LIFTS, isHistoryLift } from './historyLifts';
 // M13c goal 4: the Camera sheet's data (cameraInfo.ts reads ruleFor at call time only).
 export { cameraInfo, type CameraInfo } from './cameraInfo';
 

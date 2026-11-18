@@ -37,6 +37,7 @@ import { easyCatalog, easyOnArea } from './actions/avoidArea';
 import { FOCUS_RULES } from './focusRules';
 import { addDate, blockLastDate, localDate, pendingAt, weekdayOf, type PlanSession } from './plan';
 import {
+  coachCanPick,
   muscleOverlap,
   swapCandidates,
   swappedRow,
@@ -294,7 +295,7 @@ export function buildFocusBlock(
       return i < 0 ? Number.MAX_SAFE_INTEGER : i;
     };
     return catalog.exercises
-      .filter((e) => isFocusExercise(e.id, g, catalog) && catalog.canDo(e.id))
+      .filter((e) => isFocusExercise(e.id, g, catalog) && coachCanPick(e.id, catalog))
       .map((e, order) => ({ e, order, inPlan: rank(planIds, e.id), pref: rank(prefer, e.id) }))
       .sort((a, b) => a.inPlan - b.inPlan || a.pref - b.pref || a.order - b.order)
       .map((x) => x.e);

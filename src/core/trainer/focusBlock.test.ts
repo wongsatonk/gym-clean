@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EXERCISES, trainerCatalog } from '../testkit/trainerCatalog';
+import { DEFAULT_EQUIPMENT, EXERCISES, trainerCatalog } from '../testkit/trainerCatalog';
+import { HISTORY_LIFTS } from '../exercises';
 import programJson from '../../data/program.json';
 import { addDate, effectiveDay, seedPlan, weekdayOf, type PlanSession } from './plan';
 import { proposeShortOnTime } from './actions/shortOnTime';
@@ -269,6 +270,17 @@ describe('buildFocusBlock', () => {
       for (const p of d.exercises)
         if (!planIds.has(p.exerciseId))
           expect(noCable.canDo(p.exerciseId), p.exerciseId).toBe(true);
+  });
+
+  it('never adds a history lift (imported-log lifts stay out of plans)', () => {
+    const allKit = trainerCatalog([...DEFAULT_EQUIPMENT, 'leg-press', 'calf-machine']);
+    for (const group of [...GROUPS, 'shoulders', 'core'] as BodyArea[])
+      for (const n of [3, 6]) {
+        const b = buildFocusBlock(state(), allKit, params({ group, weekdays: weekdaysFor(n) }));
+        for (const d of trainingDays(b.days))
+          for (const p of d.exercises)
+            expect(HISTORY_LIFTS, `${group}: ${p.exerciseId}`).not.toContain(p.exerciseId);
+      }
   });
 
   it('is deterministic: same input → identical block (and id)', () => {

@@ -99,7 +99,7 @@ import { monthScore, periodScore, weekScore, type CompletionInput } from '../pro
 import { pctOf } from '../progress/recap';
 import { weeklyStreak } from '../stats';
 import type { TrainerChange } from './changes';
-import type { TrainerCatalog } from './swapCandidates';
+import { coachCanPick, type TrainerCatalog } from './swapCandidates';
 import {
   proposeDeload,
   proposeLighter,
@@ -849,7 +849,7 @@ function daysFrom(from: string, to: string): number {
 function focusGroups(ctx: CoachContext): BodyArea[] {
   return AREA_CHIP_IDS.filter((a) =>
     ctx.catalog.exercises.some(
-      (e) => isFocusExercise(e.id, a, ctx.catalog) && ctx.catalog.canDo(e.id),
+      (e) => isFocusExercise(e.id, a, ctx.catalog) && coachCanPick(e.id, ctx.catalog),
     ),
   );
 }

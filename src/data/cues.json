@@ -69,5 +69,12 @@
   "Cable_Crunch": "Curl your ribs down, hips stay still.",
   "Pallof_Press": "Press out, don't let it turn you.",
   "Hanging_Leg_Raise": "No swinging, curl your hips up.",
-  "Dumbbell_Shrug": "Shoulders straight up to your ears, pause."
+  "Dumbbell_Shrug": "Shoulders straight up to your ears, pause.",
+  "Smith_Machine_Bench_Press": "Lower to mid chest, press up strong.",
+  "Smith_Machine_Incline_Bench_Press": "Bar to upper chest, elbows under the bar.",
+  "Smith_Machine_Close-Grip_Bench_Press": "Elbows close to your sides, press with triceps.",
+  "Bent_Over_Barbell_Row": "Flat back, pull the bar to your waist.",
+  "Smith_Machine_Bent_Over_Row": "Chest down, pull elbows back, squeeze.",
+  "Romanian_Deadlift": "Hips back, bar close to your legs.",
+  "Barbell_Hip_Thrust": "Chin tucked, squeeze your glutes at the top."
 }

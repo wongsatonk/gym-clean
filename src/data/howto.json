@@ -637,5 +637,68 @@
     ],
     "focus": "Focus: upper back (traps).",
     "tempo": "Lift 1 s · Hold 1 s · Lower 2 s"
+  },
+  "Smith_Machine_Bench_Press": {
+    "lines": [
+      "Flat bench under the bar, bar over your mid chest.",
+      "Unhook, lower slowly to your mid chest, then press up.",
+      "Hook the bar back when done. Log only the plates you add."
+    ],
+    "focus": "Focus: chest. Front shoulders and triceps help.",
+    "tempo": "Lift 1 s · Lower 2 s"
+  },
+  "Smith_Machine_Incline_Bench_Press": {
+    "lines": [
+      "Incline bench under the bar, bar over your upper chest.",
+      "Unhook, lower slowly to your upper chest, then press up.",
+      "Hook the bar back when done. Log only the plates you add."
+    ],
+    "focus": "Focus: upper chest. Front shoulders and triceps help.",
+    "tempo": "Lift 1 s · Lower 2 s"
+  },
+  "Smith_Machine_Close-Grip_Bench_Press": {
+    "lines": [
+      "Flat bench under the bar, hands about shoulder width.",
+      "Lower to your mid chest, elbows close to your sides.",
+      "Press up with the triceps. Log only the plates you add."
+    ],
+    "focus": "Focus: triceps. Chest and front shoulders help.",
+    "tempo": "Lift 1 s · Lower 2 s"
+  },
+  "Bent_Over_Barbell_Row": {
+    "lines": [
+      "Overhand grip, hinge forward with a flat back, knees soft.",
+      "Pull the bar to your waist, elbows close, squeeze your back.",
+      "Lower slowly. Log the bar (20 kg) plus the plates."
+    ],
+    "focus": "Focus: middle back. Lats and biceps help.",
+    "tempo": "Lift 1 s · Lower 2 s"
+  },
+  "Smith_Machine_Bent_Over_Row": {
+    "lines": [
+      "Bar just below your knees, hinge forward with a flat back.",
+      "Unhook, pull the bar to your waist, squeeze your back.",
+      "Lower slowly. Log only the plates you add."
+    ],
+    "focus": "Focus: middle back. Lats and biceps help.",
+    "tempo": "Lift 1 s · Lower 2 s"
+  },
+  "Romanian_Deadlift": {
+    "lines": [
+      "Hold the bar at your hips, knees a little bent.",
+      "Push your hips back, bar close to your legs, back flat.",
+      "Hips forward to stand. Log the bar (20 kg) plus the plates."
+    ],
+    "focus": "Focus: hamstrings. Glutes and lower back help.",
+    "tempo": "Down 2 s · Up 1 s"
+  },
+  "Barbell_Hip_Thrust": {
+    "lines": [
+      "Upper back on the bench edge, bar or pad across your hips.",
+      "Drive through your heels until your body is flat on top.",
+      "Lower slowly. Barbell: log the bar (20 kg) plus the plates."
+    ],
+    "focus": "Focus: glutes. Hamstrings help.",
+    "tempo": "Lift 1 s · Hold 1 s · Lower 2 s"
   }
 }

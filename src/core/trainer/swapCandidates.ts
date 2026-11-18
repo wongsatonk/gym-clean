@@ -5,7 +5,8 @@
  * `{ exercises: catalogExercises(), areaOf: bodyAreaOf, canDo: (id) => gymCanDo(id, profile),
  *    preferred: preferredSwaps, missingKitLabels: (id) => missingKitLabels(id, profile) }`.
  *
- * Eligible: not the exercise itself, not in `exclude`, the gym has its kit (M10e), and
+ * Eligible: not the exercise itself, not in `exclude`, the coach may pick it (`coachCanPick`: the
+ * gym has its kit (M10e) and it isn't a history lift from his imported log), and
  * - without `avoid`: shares a primary muscle with the exercise;
  * - with `avoid`: no primary or secondary muscle in that area, and its primary muscles share at
  *   least one of the exercise's **primary** muscles outside the area (a muscle that only helps,
@@ -15,7 +16,7 @@
  * eligible ids count), then primary overlap, then secondary overlap, then the same `tracking`,
  * then the same equipment, then catalog order.
  */
-import { ruleFor } from '../exercises';
+import { isHistoryLift, ruleFor } from '../exercises';
 import type { BodyArea, Exercise, PlannedExercise } from '../types';
 
 export type TrainerCatalog = {
@@ -33,6 +34,11 @@ export type TrainerCatalog = {
   missingKitLabels?: (exerciseId: string) => readonly string[];
   /** Whether the exercise has a pose rule. Defaults to the src/core/exercises registry. */
   hasRule?: (exerciseId: string) => boolean;
+  /**
+   * Whether the exercise is in the catalog for history and the Library only, never picked by the
+   * coach. Defaults to the src/core/exercises `HISTORY_LIFTS` list (his imported log, 2026-11-18).
+   */
+  historyOnly?: (exerciseId: string) => boolean;
 };
 
 export type SwapOptions = {
@@ -68,6 +74,18 @@ export function trackingFor(
   return has(exerciseId) ? 'pose' : 'manual';
 }
 
+/**
+ * Whether the coach may put the exercise into a plan or a day (swaps, go-easy swaps, focus
+ * blocks, starter plans): the gym has the kit and it isn't history-only.
+ */
+export function coachCanPick(
+  exerciseId: string,
+  catalog: Pick<TrainerCatalog, 'canDo' | 'historyOnly'>,
+): boolean {
+  const historyOnly = catalog.historyOnly ?? isHistoryLift;
+  return !historyOnly(exerciseId) && catalog.canDo(exerciseId);
+}
+
 /** Whether any of the exercise's muscles (primary or secondary) is in the area. */
 export function loadsArea(e: Exercise, area: BodyArea, areaOf: TrainerCatalog['areaOf']): boolean {
   return [...e.primaryMuscles, ...e.secondaryMuscles].some((m) => areaOf(m) === area);
@@ -100,7 +118,7 @@ export function swapCandidates(
   };
 
   const scored = catalog.exercises.flatMap((c, order) => {
-    if (excluded.has(c.id) || !catalog.canDo(c.id)) return [];
+    if (excluded.has(c.id) || !coachCanPick(c.id, catalog)) return [];
     if (avoid !== undefined && loadsArea(c, avoid, catalog.areaOf)) return [];
     if (muscleOverlap(c.primaryMuscles, target) === 0) return [];
     const tracking = trackingFor(c.id, catalog);

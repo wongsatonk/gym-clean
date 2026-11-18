@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_EQUIPMENT, EXERCISES, trainerCatalog } from '../testkit/trainerCatalog';
 import templatesJson from '../../data/templates/starterTemplates.json';
 import templatesRaw from '../../data/templates/starterTemplates.json?raw';
-import { ruleFor } from '../exercises';
+import { HISTORY_LIFTS, ruleFor } from '../exercises';
 import { estimateMinutes } from './estimate';
 import { buildStarterPlan, STARTER_TEMPLATES, type StarterPlan } from './starterPlan';
 import source from './starterPlan.ts?raw';
@@ -170,6 +170,29 @@ describe('buildStarterPlan', () => {
       }
     }
   }
+
+  it('never picks a history lift (imported-log lifts stay out of plans), for every answer set', () => {
+    const allKit = trainerCatalog([...DEFAULT_EQUIPMENT, 'leg-press', 'calf-machine']);
+    for (const goalKind of GOALS)
+      for (const days of DAYS)
+        for (const experience of EXPERIENCE)
+          for (const absYes of [false, true]) {
+            const p = build(
+              intake({
+                goalKind,
+                days,
+                sessionMin: 75,
+                experience,
+                ...(absYes ? { wantsCore: true } : {}),
+              }),
+              allKit,
+            );
+            for (const r of rowsOf(p))
+              expect(HISTORY_LIFTS, `${goalKind} ${days} ${experience}`).not.toContain(
+                r.exerciseId,
+              );
+          }
+  });
 
   it('starts each day with its main lifts, as the template lists them', () => {
     const p = build(intake({ days: 4, sessionMin: 75, experience: 'years' }));

@@ -7,12 +7,22 @@
       "Feet flat.",
       "Palms face you to start."
     ],
+    "Barbell_Hip_Thrust": [
+      "Upper back on the bench edge.",
+      "Feet flat, about hip width.",
+      "Pad across your hips."
+    ],
     "Barbell_Squat": [
       "Bar on your upper back.",
       "Feet shoulder width.",
       "Big breath, brace your core."
     ],
     "Bench_Dips": ["Hands on the bench edge.", "Hips close to the bench.", "Shoulders down."],
+    "Bent_Over_Barbell_Row": [
+      "Overhand grip, hands shoulder width.",
+      "Hinge at the hips, back flat.",
+      "Knees a little bent."
+    ],
     "Bent_Over_Two-Dumbbell_Row": [
       "Hinge at the hips.",
       "Back flat, core tight.",
@@ -137,6 +147,11 @@
       "Knees bent up high."
     ],
     "Reverse_Flyes": ["Chest on the pad.", "Feet planted.", "Elbows a little bent."],
+    "Romanian_Deadlift": [
+      "Feet hip width.",
+      "Hands just outside your legs.",
+      "Back flat, chest up."
+    ],
     "Russian_Twist": [
       "Sit, knees bent, feet down.",
       "Lean back a little.",
@@ -162,10 +177,30 @@
       "One foot flat, close to you.",
       "Arms on the floor."
     ],
+    "Smith_Machine_Bench_Press": [
+      "Bench under the bar.",
+      "Bar over your mid chest.",
+      "Shoulder blades back."
+    ],
+    "Smith_Machine_Bent_Over_Row": [
+      "Bar just below your knees.",
+      "Hinge at the hips, back flat.",
+      "Knees a little bent."
+    ],
     "Smith_Machine_Calf_Raise": [
       "Balls of your feet on the plate.",
       "Bar on your upper back.",
       "Stand tall."
+    ],
+    "Smith_Machine_Close-Grip_Bench_Press": [
+      "Bench under the bar.",
+      "Hands about shoulder width.",
+      "Elbows close to your sides."
+    ],
+    "Smith_Machine_Incline_Bench_Press": [
+      "Bench at a low incline.",
+      "Bar over your upper chest.",
+      "Shoulder blades back."
     ],
     "Smith_Machine_Squat": ["Bar on your upper back.", "Feet a little forward.", "Core tight."],
     "Split_Squat_with_Dumbbells": [

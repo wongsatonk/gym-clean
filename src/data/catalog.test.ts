@@ -6,7 +6,9 @@ import exerciseKitJson from './exerciseKit.json';
 import type { BodyArea } from '../core/types';
 import { MUSCLES, bodyMapSvg } from '../ui/bodyMap';
 import { hasDemo } from '../ui/demo3d/ids';
-import { ruleFor } from '../core/exercises';
+import { HISTORY_LIFTS, isHistoryLift, ruleFor } from '../core/exercises';
+import { headRuleFor } from '../core/exercises/headRules';
+import { equipmentGroupOf, groupExercises, movementGroupOf } from '../core/library';
 import { isOneSided } from '../core/exercises/oneSided';
 import { checkCopy } from '../core/trainer/replies';
 import {
@@ -168,14 +170,23 @@ describe('catalog (M10 swap pool)', () => {
     const ids = catalog.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of programIds) expect(ids, id).toContain(id);
-    const pool = ids.filter((id) => !programIds.includes(id));
+    // History lifts (his imported log, 2026-11-18) are in the catalog but not in the pool: the
+    // coach never offers them (src/core/exercises/historyLifts.ts).
+    const pool = ids.filter((id) => !programIds.includes(id) && !isHistoryLift(id));
     // 20-30 in M10; 20-45 since M13c (the abs set sits in the pool): SPEC M13c "Changes to
     // earlier contracts" and PROGRESS Decision "M13c answers" (2026-11-18).
     expect(pool.length).toBeGreaterThanOrEqual(20);
     expect(pool.length).toBeLessThanOrEqual(45);
   });
 
-  it('keeps the vendored free-exercise-db shape (strength only)', () => {
+  // Verbatim vendoring keeps upstream's category; the one non-strength entry is the hip thrust
+  // (a history lift, upstream files it under powerlifting). Every program and pool exercise is
+  // strength.
+  const UPSTREAM_CATEGORY: Readonly<Record<string, string>> = {
+    Barbell_Hip_Thrust: 'powerlifting',
+  };
+
+  it('keeps the vendored free-exercise-db shape (strength only, except the hip thrust)', () => {
     for (const e of catalog) {
       expect(Object.keys(e), e.id).toEqual([
         'id',
@@ -189,7 +200,8 @@ describe('catalog (M10 swap pool)', () => {
         'secondaryMuscles',
         'instructions',
       ]);
-      expect(e.category, e.id).toBe('strength');
+      expect(e.category, e.id).toBe(UPSTREAM_CATEGORY[e.id] ?? 'strength');
+      if (e.category !== 'strength') expect(isHistoryLift(e.id), e.id).toBe(true);
       expect(e.instructions.length, e.id).toBeGreaterThan(0);
       expect(exerciseById(e.id), e.id).toBe(e);
     }
@@ -673,5 +685,260 @@ describe('dumbbell shrug (M14)', () => {
   it('has no camera rule and is two-sided (the head counter may count it)', () => {
     expect(ruleFor('Dumbbell_Shrug')).toBeUndefined();
     expect(isOneSided('Dumbbell_Shrug')).toBe(false);
+  });
+});
+
+// Decision 2026-11-18 ("Add to app"): lifts in his imported training log that the catalog lacked,
+// vendored verbatim from free-exercise-db (Unlicense) at commit
+// f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5 (exercises/<id>.json, images dropped like every vendored
+// entry). History and Library exercises only: not in the program, not in the swap pool, no camera
+// or head rule. His hip-thrust machine maps to Barbell_Hip_Thrust (the closest upstream entry).
+describe('history lifts from the imported log (2026-11-18)', () => {
+  const GENDERED =
+    /\b(he|him|his|himself|she|her|hers|herself|man|men|guy|guys|bro|bros|dude|dudes|lads?|boys?|girls?)\b/i;
+  const DEFAULT = defaultGymProfile();
+  const UPSTREAM = [
+    {
+      id: 'Smith_Machine_Bench_Press',
+      name: 'Smith Machine Bench Press',
+      force: 'push',
+      level: 'beginner',
+      mechanic: 'compound',
+      equipment: 'machine',
+      category: 'strength',
+      primaryMuscles: ['chest'],
+      secondaryMuscles: ['shoulders', 'triceps'],
+      instructions: [
+        'Place a flat bench underneath the smith machine. Now place the barbell at a height that you can reach when lying down and your arms are almost fully extended. Once the weight you need is selected, lie down on the flat bench. Using a pronated grip that is wider than shoulder width, unlock the bar from the rack and hold it straight over you with your arms locked. This will be your starting position.',
+        'As you breathe in, come down slowly until you feel the bar on your middle chest.',
+        'After a second pause, bring the bar back to the starting position as you breathe out and push the bar using your chest muscles. Lock your arms in the contracted position, hold for a second and then start coming down slowly again. Tip: It should take at least twice as long to go down than to come up.',
+        'Repeat the movement for the prescribed amount of repetitions.',
+        'When you are done, lock the bar back in the rack.',
+      ],
+    },
+    {
+      id: 'Smith_Machine_Incline_Bench_Press',
+      name: 'Smith Machine Incline Bench Press',
+      force: 'push',
+      level: 'beginner',
+      mechanic: 'compound',
+      equipment: 'machine',
+      category: 'strength',
+      primaryMuscles: ['chest'],
+      secondaryMuscles: ['shoulders', 'triceps'],
+      instructions: [
+        'Place an incline bench underneath the smith machine. Place the barbell at a height that you can reach when lying down and your arms are almost fully extended. Once the weight you need is selected, lie down on the incline bench and make sure your upper chest is aligned with the barbell. Using a pronated grip (palms facing forward) that is wider than shoulder width, unlock the bar from the rack and hold it straight over you with your arms locked. This will be your starting position.',
+        'As you breathe in, come down slowly until you feel the bar on your upper chest.',
+        'After a second pause, bring the bar back to the starting position as you breathe out and push the bar using your chest muscles. Lock your arms in the contracted position, hold for a second and then start coming down slowly again. Tip: It should take at least twice as long to go down than to come up.',
+        'Repeat the movement for the prescribed amount of repetitions.',
+        'When you are done, place the bar back in the rack.',
+      ],
+    },
+    {
+      id: 'Smith_Machine_Close-Grip_Bench_Press',
+      name: 'Smith Machine Close-Grip Bench Press',
+      force: 'push',
+      level: 'beginner',
+      mechanic: 'compound',
+      equipment: 'machine',
+      category: 'strength',
+      primaryMuscles: ['triceps'],
+      secondaryMuscles: ['chest', 'shoulders'],
+      instructions: [
+        'Place a flat bench underneath the smith machine. Place the barbell at a height that you can reach when lying down and your arms are almost fully extended. Once the weight you need is selected, lie down on the flat bench. Using a close and pronated grip (palms facing forward) that is around shoulder width, unlock the bar from the rack and hold it straight over you with your arms locked. This will be your starting position.',
+        'As you breathe in, come down slowly until you feel the bar on your middle chest. Tip: Make sure that as opposed to a regular bench press, you keep the elbows close to the torso at all times in order to maximize triceps involvement.',
+        'After a second pause, bring the bar back to the starting position as you breathe out and push the bar using your triceps muscles. Lock your arms in the contracted position, hold for a second and then start coming down slowly again. Tip: It should take at least twice as long to go down than to come up.',
+        'Repeat the movement for the prescribed amount of repetitions.',
+        'When you are done, lock the bar back in the rack.',
+      ],
+    },
+    {
+      id: 'Bent_Over_Barbell_Row',
+      name: 'Bent Over Barbell Row',
+      force: 'pull',
+      level: 'beginner',
+      mechanic: 'compound',
+      equipment: 'barbell',
+      category: 'strength',
+      primaryMuscles: ['middle back'],
+      secondaryMuscles: ['biceps', 'lats', 'shoulders'],
+      instructions: [
+        'Holding a barbell with a pronated grip (palms facing down), bend your knees slightly and bring your torso forward, by bending at the waist, while keeping the back straight until it is almost parallel to the floor. Tip: Make sure that you keep the head up. The barbell should hang directly in front of you as your arms hang perpendicular to the floor and your torso. This is your starting position.',
+        'Now, while keeping the torso stationary, breathe out and lift the barbell to you. Keep the elbows close to the body and only use the forearms to hold the weight. At the top contracted position, squeeze the back muscles and hold for a brief pause.',
+        'Then inhale and slowly lower the barbell back to the starting position.',
+        'Repeat for the recommended amount of repetitions.',
+      ],
+    },
+    {
+      id: 'Smith_Machine_Bent_Over_Row',
+      name: 'Smith Machine Bent Over Row',
+      force: 'pull',
+      level: 'beginner',
+      mechanic: 'compound',
+      equipment: 'machine',
+      category: 'strength',
+      primaryMuscles: ['middle back'],
+      secondaryMuscles: ['biceps', 'lats', 'shoulders'],
+      instructions: [
+        'Set the barbell attached to the smith machine to a height that is about 2 inches below your knees.',
+        'Bend your knees slightly and bring your torso forward, by bending at the waist, while keeping the back straight until it is almost parallel to the floor. Tip: Make sure that you keep the head up.',
+        'Now grasp the barbell using an overhand (pronated) grip and unlock it from the smith machine rack. Then let it hang directly in front of you as your arms hang extended perpendicular to the floor and your torso. This is your starting position.',
+        'While keeping the torso stationary, lift the barbell as you breathe out, keeping the elbows close to the body and not doing any force with the forearm other than holding the weights. On the top contracted position, squeeze the back muscles and hold for a second.',
+        'Slowly lower the weight again to the starting position as you inhale.',
+        'Repeat for the recommended amount of repetitions.',
+      ],
+    },
+    {
+      id: 'Romanian_Deadlift',
+      name: 'Romanian Deadlift',
+      force: 'pull',
+      level: 'intermediate',
+      mechanic: 'compound',
+      equipment: 'barbell',
+      category: 'strength',
+      primaryMuscles: ['hamstrings'],
+      secondaryMuscles: ['calves', 'glutes', 'lower back'],
+      instructions: [
+        'Put a barbell in front of you on the ground and grab it using a pronated (palms facing down) grip that a little wider than shoulder width. Tip: Depending on the weight used, you may need wrist wraps to perform the exercise and also a raised platform in order to allow for better range of motion.',
+        'Bend the knees slightly and keep the shins vertical, hips back and back straight. This will be your starting position.',
+        'Keeping your back and arms completely straight at all times, use your hips to lift the bar as you exhale. Tip: The movement should not be fast but steady and under control.',
+        'Once you are standing completely straight up, lower the bar by pushing the hips back, only slightly bending the knees, unlike when squatting. Tip: Take a deep breath at the start of the movement and keep your chest up. Hold your breath as you lower and exhale as you complete the movement.',
+        'Repeat for the recommended amount of repetitions.',
+      ],
+    },
+    {
+      id: 'Barbell_Hip_Thrust',
+      name: 'Barbell Hip Thrust',
+      force: 'push',
+      level: 'intermediate',
+      mechanic: 'compound',
+      equipment: 'barbell',
+      category: 'powerlifting',
+      primaryMuscles: ['glutes'],
+      secondaryMuscles: ['calves', 'hamstrings'],
+      instructions: [
+        'Begin seated on the ground with a bench directly behind you. Have a loaded barbell over your legs. Using a fat bar or having a pad on the bar can greatly reduce the discomfort caused by this exercise.',
+        'Roll the bar so that it is directly above your hips, and lean back against the bench so that your shoulder blades are near the top of it.',
+        'Begin the movement by driving through your feet, extending your hips vertically through the bar. Your weight should be supported by your shoulder blades and your feet. Extend as far as possible, then reverse the motion to return to the starting position.',
+      ],
+    },
+  ];
+
+  it('lists exactly the vendored ids', () => {
+    expect([...HISTORY_LIFTS]).toEqual(UPSTREAM.map((e) => e.id));
+  });
+
+  it('are the upstream entries, verbatim (minus images)', () => {
+    for (const e of UPSTREAM) expect(exerciseById(e.id), e.id).toEqual(e);
+  });
+
+  it('sit in their body areas and never in the default program', () => {
+    const area = (id: string) => bodyAreaOf(exerciseById(id)?.primaryMuscles[0] ?? '');
+    expect(area('Smith_Machine_Bench_Press')).toBe('chest');
+    expect(area('Smith_Machine_Incline_Bench_Press')).toBe('chest');
+    expect(area('Smith_Machine_Close-Grip_Bench_Press')).toBe('arms');
+    expect(area('Bent_Over_Barbell_Row')).toBe('back');
+    expect(area('Smith_Machine_Bent_Over_Row')).toBe('back');
+    expect(area('Romanian_Deadlift')).toBe('legs');
+    expect(area('Barbell_Hip_Thrust')).toBe('legs');
+    for (const id of HISTORY_LIFTS)
+      expect(
+        allPlanned.map((p) => p.exerciseId),
+        id,
+      ).not.toContain(id);
+  });
+
+  it('have a short cue and 2-3 how-to lines in coaching words, written for anyone', () => {
+    for (const id of HISTORY_LIFTS) {
+      const cue = cueFor(id);
+      expect(cue, id).toBeTruthy();
+      expect(cue.split(/\s+/).length, cue).toBeLessThanOrEqual(8);
+      const h = howToFor(id);
+      expect(h, id).toBeDefined();
+      expect(h?.lines.length ?? 0, id).toBeGreaterThanOrEqual(2);
+      expect(h?.lines.length ?? 0, id).toBeLessThanOrEqual(3);
+      for (const t of [cue, ...(h?.lines ?? []), h?.focus ?? '', h?.tempo ?? '']) {
+        expect(t.length, `${id}: ${t}`).toBeLessThanOrEqual(70);
+        expect(t, `${id}: ${t}`).not.toMatch(banned);
+        expect(checkCopy(t).ok, `${id}: ${t}`).toBe(true);
+        expect(t, `${id}: ${t}`).not.toMatch(GENDERED);
+      }
+      expect(h?.focus, id).toMatch(/^Focus: /);
+      expect(h?.tempo, id).toMatch(/\b(Lower|Down) 2 s\b/);
+    }
+  });
+
+  it('say how to log the weight (M10e-q7): bar + plates, smith = plates only', () => {
+    const text = (id: string) => (howToFor(id)?.lines ?? []).join(' ');
+    for (const id of HISTORY_LIFTS.filter((x) => x.startsWith('Smith_Machine_')))
+      expect(text(id), id).toMatch(/only the plates/i);
+    for (const id of ['Bent_Over_Barbell_Row', 'Romanian_Deadlift', 'Barbell_Hip_Thrust'])
+      expect(text(id), id).toMatch(/bar \(20 kg\) plus the plates/i);
+  });
+
+  it('carry the kit they need: a gym without a Smith machine or barbell hides them', () => {
+    const SMITH_BENCH = [['smith-machine', 'adjustable-bench']];
+    expect(kitNeeds('Smith_Machine_Bench_Press')).toEqual(SMITH_BENCH);
+    expect(kitNeeds('Smith_Machine_Incline_Bench_Press')).toEqual(SMITH_BENCH);
+    expect(kitNeeds('Smith_Machine_Close-Grip_Bench_Press')).toEqual(SMITH_BENCH);
+    expect(kitNeeds('Smith_Machine_Bent_Over_Row')).toEqual([['smith-machine']]);
+    expect(kitNeeds('Bent_Over_Barbell_Row')).toEqual([['barbell']]);
+    expect(kitNeeds('Romanian_Deadlift')).toEqual([['barbell']]);
+    expect(kitNeeds('Barbell_Hip_Thrust')).toEqual([['barbell', 'adjustable-bench']]);
+    for (const id of HISTORY_LIFTS) {
+      expect(gymCanDo(id, DEFAULT), id).toBe(true);
+      expect(gymCanDo(id, { equipment: ['dumbbells', 'adjustable-bench'] }), id).toBe(false);
+      expect(preferredSwaps(id), id).toEqual([]);
+    }
+    expect(
+      missingKitLabels('Smith_Machine_Bench_Press', { equipment: ['adjustable-bench'] }),
+    ).toEqual(['Smith machine']);
+    expect(missingKitLabels('Romanian_Deadlift', { equipment: [] })).toEqual([
+      'Barbell and plates',
+    ]);
+  });
+
+  it('the Library groups them by data and "My gym only" hides them where the kit is missing', () => {
+    const groups = (equipment: string[], myGymOnly: boolean) =>
+      groupExercises(catalogExercises(), 'equipment', {
+        planDays: program.days,
+        areaOf: bodyAreaOf,
+        muscleLabel: (m) => m,
+        canDo: (id) => gymCanDo(id, { equipment }),
+        myGymOnly,
+      });
+    const where = (gs: ReturnType<typeof groups>, id: string) =>
+      gs.find((g) => g.ids.includes(id))?.key;
+    const all = groups([], false);
+    for (const id of HISTORY_LIFTS.filter((x) => x.startsWith('Smith_Machine_')))
+      expect(where(all, id), id).toBe('equipment:machine');
+    for (const id of ['Bent_Over_Barbell_Row', 'Romanian_Deadlift', 'Barbell_Hip_Thrust'])
+      expect(where(all, id), id).toBe('equipment:barbell');
+    const mine = groups(DEFAULT.equipment, true);
+    for (const id of HISTORY_LIFTS) expect(where(mine, id), id).toBeDefined();
+    const dumbbellsOnly = groups(['dumbbells', 'adjustable-bench'], true);
+    for (const id of HISTORY_LIFTS) expect(where(dumbbellsOnly, id), id).toBeUndefined();
+
+    const move = (id: string) =>
+      movementGroupOf(exerciseById(id) ?? { force: null, mechanic: null });
+    for (const id of [
+      'Smith_Machine_Bench_Press',
+      'Smith_Machine_Incline_Bench_Press',
+      'Smith_Machine_Close-Grip_Bench_Press',
+      'Barbell_Hip_Thrust',
+    ])
+      expect(move(id), id).toBe('push-compound');
+    for (const id of ['Bent_Over_Barbell_Row', 'Smith_Machine_Bent_Over_Row', 'Romanian_Deadlift'])
+      expect(move(id), id).toBe('pull-compound');
+    expect(equipmentGroupOf(exerciseById('Barbell_Hip_Thrust')?.equipment ?? null)).toBe('barbell');
+  });
+
+  it('are counted by hand: no camera rule, no head rule, two-sided, no 3D demo', () => {
+    for (const id of HISTORY_LIFTS) {
+      expect(ruleFor(id), id).toBeUndefined();
+      expect(headRuleFor(id), id).toBeUndefined();
+      expect(isOneSided(id), id).toBe(false);
+      expect(hasDemo(id), id).toBe(false);
+    }
   });
 });
