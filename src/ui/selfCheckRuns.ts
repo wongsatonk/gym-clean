@@ -5,11 +5,16 @@
 // storage.persisted), the camera is never opened, nothing leaves the phone. Each check has its own
 // timeout and never throws (a throw or a timeout becomes a "fail" row with a readable reason;
 // storage that answers late is a "warn": slow, not broken).
-// Native-only checks (coach, mic, notifications, Health) answer "iPhone app only" on the web
-// without touching their module.
+// Native-only checks (coach, mic, notifications, Health, Apple Watch, AirPods) answer "iPhone app
+// only" on the web without touching their module.
+// M14 (task 21b): "Apple Watch" and "AirPods" read the link / motion state only (`status()`,
+// `availability()`, `authorization()`, the stored AirPods switch). A phone without them reads
+// "Not used", which counts as ready (his wife's phone still reads all ready).
+import type { HeadMotionAvailability, HeadMotionAuthorization } from '../native/headMotion';
 import type { GymBrainAvailability } from '../native/gymBrain';
 import type { ReminderPermission } from '../native/reminders';
 import type { SpeechAvailability } from '../native/speech';
+import type { WatchStatus } from '../native/watch';
 import { APP_NAME } from '../core/brand';
 import { describeLoadError } from '../pose/loadError';
 import { BRAIN_REASON_COPY } from './screens/coachSettings';
@@ -26,6 +31,8 @@ export const SELF_CHECK_IDS = [
   'speech',
   'notifications',
   'health',
+  'watch',
+  'airpods',
 ] as const;
 export type SelfCheckId = (typeof SELF_CHECK_IDS)[number];
 
@@ -39,6 +46,8 @@ export const SELF_CHECK_NAMES: Record<SelfCheckId, string> = {
   speech: 'Mic speech to text',
   notifications: 'Notifications',
   health: 'Apple Health',
+  watch: 'Apple Watch',
+  airpods: 'AirPods',
 };
 
 /**
@@ -55,6 +64,10 @@ export const SELF_CHECK_TIMEOUT_MS: Record<SelfCheckId, number> = {
   speech: 8000,
   notifications: 6000,
   health: 8000,
+  // status() gives up by itself after 4 s (→ "no watch").
+  watch: 6000,
+  // availability() then authorization(), each giving up by itself after 4 s.
+  airpods: 10_000,
 };
 
 export const IPHONE_ONLY = 'iPhone app only';
@@ -86,7 +99,23 @@ export type SelfCheckDeps = {
   persisted?: (() => Promise<boolean>) | undefined;
   /** Installed voices; null when there is no speechSynthesis at all. */
   voices: () => Promise<readonly { lang: string; name: string }[] | null>;
+  /** The Apple Watch link (src/native/watch.ts). Only `status()` is called. */
+  watch: () => Promise<{ status(): Promise<WatchStatus> }>;
+  /**
+   * The watch's Health access from its last `hello` (main keeps it); null/undefined = not heard
+   * from the watch yet.
+   */
+  watchHealthAccess?: (() => Promise<WatchHealthAccess | null | undefined>) | undefined;
+  /** AirPods head motion (src/native/headMotion.ts). Only the two reads are called. */
+  headMotion: () => Promise<{
+    availability(): Promise<HeadMotionAvailability>;
+    authorization(): Promise<HeadMotionAuthorization | null>;
+  }>;
+  /** The stored "Use AirPods" switch (settings 'headMotion' `on`). */
+  headMotionOn: () => Promise<boolean>;
 };
+
+export type WatchHealthAccess = 'notAsked' | 'granted' | 'denied';
 
 const FRESH_BUILD = 'Install a fresh build of the app.';
 
@@ -155,6 +184,29 @@ const SPEECH_COPY: Record<string, { detail: string; fix: string }> = {
   },
   unsupported: SPEECH_UNSUPPORTED,
 };
+
+/** "Not used" counts as ready: an info row, never a warning. */
+export const NOT_USED = 'Not used';
+
+export const WATCH_COPY = {
+  notUsed: `${NOT_USED}. No Apple Watch found for this iPhone.`,
+  notInstalled: 'Watch app not installed.',
+  notInstalledFix: `To use it, open the Watch app on your iPhone and install ${APP_NAME}.`,
+  ready: 'Ready',
+  notAsked: 'Ready. Your watch asks for Health access the first time you start a workout with it.',
+  healthOff: 'Health access off: heart rate is off.',
+  healthOffFix: `Your watch still works as a remote. To allow it, open the Health app on your iPhone, tap your picture, then Apps, then ${APP_NAME}.`,
+} as const;
+
+export const AIRPODS_COPY = {
+  off: `${NOT_USED}. Turn it on in Settings > AirPods if you want.`,
+  unsupported: `${NOT_USED}. This iPhone can't read head movement from headphones.`,
+  notConnected: 'Not connected. Put your AirPods in before your set.',
+  motionOff: 'Motion access off.',
+  motionOffFix: `Turn it on in iPhone Settings > Privacy & Security > Motion & Fitness > ${APP_NAME}.`,
+  notAsked: 'Not asked yet. Your iPhone asks the first time you start a set with AirPods.',
+  ready: 'Ready',
+} as const;
 
 export function selfCheckRuns(d: SelfCheckDeps): SelfCheck[] {
   const iphoneOnly = (): Promise<CheckOutcome> =>
@@ -333,6 +385,41 @@ export function selfCheckRuns(d: SelfCheckDeps): SelfCheck[] {
         detail: 'Not connected. Connect it in Settings > Apple Health if you want.',
       };
     }),
+
+    guarded('watch', async () => {
+      if (!d.native) return iphoneOnly();
+      const s = await (await d.watch()).status();
+      if (s === 'noWatch') return { state: 'info', detail: WATCH_COPY.notUsed };
+      // Optional: a paired watch without our app is a choice, not a problem.
+      if (s === 'notInstalled')
+        return { state: 'info', detail: WATCH_COPY.notInstalled, fix: WATCH_COPY.notInstalledFix };
+      let access: WatchHealthAccess | null | undefined;
+      try {
+        access = d.watchHealthAccess ? await d.watchHealthAccess() : undefined;
+      } catch {
+        access = undefined;
+      }
+      if (access === 'denied')
+        return { state: 'warn', detail: WATCH_COPY.healthOff, fix: WATCH_COPY.healthOffFix };
+      if (access === 'notAsked') return { state: 'ok', detail: WATCH_COPY.notAsked };
+      return { state: 'ok', detail: WATCH_COPY.ready };
+    }),
+
+    guarded('airpods', async () => {
+      if (!d.native) return iphoneOnly();
+      // Switch off: nothing is used, so the bridge isn't even read.
+      if (!(await d.headMotionOn())) return { state: 'info', detail: AIRPODS_COPY.off };
+      const hm = await d.headMotion();
+      const a = await hm.availability();
+      if (a === 'unsupported' || a === 'notNative')
+        return { state: 'info', detail: AIRPODS_COPY.unsupported };
+      const auth = await hm.authorization();
+      if (auth === 'denied')
+        return { state: 'warn', detail: AIRPODS_COPY.motionOff, fix: AIRPODS_COPY.motionOffFix };
+      if (a === 'noAirPods') return { state: 'info', detail: AIRPODS_COPY.notConnected };
+      if (auth === 'granted') return { state: 'ok', detail: AIRPODS_COPY.ready };
+      return { state: 'info', detail: AIRPODS_COPY.notAsked };
+    }),
   ];
 }
 
@@ -365,13 +452,23 @@ async function installedVoices(): Promise<readonly { lang: string; name: string 
 /** Wires the real modules. Native modules load lazily; the pose engine is a dynamic import. */
 export function defaultSelfCheckDeps(
   db: GymDb,
-  env: { release: string; build: string; native: boolean },
+  env: {
+    release: string;
+    build: string;
+    native: boolean;
+    /** The watch's last `hello.healthAccess` (main keeps it once the watch is wired, task 24). */
+    watchHealthAccess?: SelfCheckDeps['watchHealthAccess'];
+    /** Main's shared watch / AirPods instances, when it has them (else loaded here, read-only). */
+    watch?: SelfCheckDeps['watch'] | undefined;
+    headMotion?: SelfCheckDeps['headMotion'] | undefined;
+  },
 ): SelfCheckDeps {
+  const { watchHealthAccess, watch, headMotion, ...base } = env;
   const nav = (globalThis as { navigator?: Nav }).navigator;
   const perms = nav?.permissions;
   const persisted = nav?.storage?.persisted?.bind(nav.storage);
   return {
-    ...env,
+    ...base,
     createTracker: async () => {
       const { createPoseTracker } = await import('../pose/landmarker');
       return createPoseTracker('GPU');
@@ -405,5 +502,12 @@ export function defaultSelfCheckDeps(
     },
     persisted,
     voices: installedVoices,
+    watch: watch ?? (async () => (await import('../native/watch')).loadWatch()),
+    watchHealthAccess,
+    headMotion: headMotion ?? (async () => (await import('../native/headMotion')).loadHeadMotion()),
+    headMotionOn: async () => {
+      const { getHeadMotionSettings } = await import('../data/wristEars');
+      return (await getHeadMotionSettings(db)).on;
+    },
   };
 }
