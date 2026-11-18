@@ -1200,7 +1200,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - `availability()` (no AirPods / unsupported / available), `authorization()`, `start()` / `stop()`, `onFrame(cb)` (every update forwarded with its own timestamp as `HeadFrame.t`, at the AirPods' rate measured in task 2; no fixed-rate assumption, batching to JS allowed), `onConnection(cb)`. Permission prompt only on first `start()`. TS side behind `isNative()` + plugin check; any error → no frames, never an error screen.
   - Done when: Info.plist has `NSMotionUsageDescription`; XCTests (quaternion/accel mapping, timestamp mapping, batching, states) and bridge tests with a fake (unavailable, denied, disconnect mid-stream, PWA) pass; simulator build OK.
   - Deps: 1, 3; soft dep 2 (the measured rate goes into the XCTest fixtures and README; nothing in code waits on it). Can start now (wave B).
-- [ ] 13. [main] Watch app icon output.
+- [x] 13. [main] Watch app icon output. **Done 2026-11-18:** `node scripts/icons.mjs --watch <dir>` → AppIcon-watch-1024.png (same logo path and colours, glyph 0.5 so it sits inside the watch's circle mask); renders only the watch icon and stops (public/icons untouched); docs/screenshots/m14-watch-icon-compare.png (circle-masked preview). Task 14 puts it into the watch target.
   - Files: scripts/icons.mjs (`--watch <dir>`: the same logo path, 1024×1024 single-size watch icon on `#0d0f12`).
   - Done when: the PNG renders and matches the iPhone icon side by side.
   - Deps: none (M13 task 26 is done; check `scripts/icons.mjs` on main for the current logo path).

@@ -6,6 +6,9 @@
 // the app background) as splash@1x/@2x/@3x.png (455/910/1365 px) into <dir>. Keep them this small:
 // iOS refuses a launch image that decodes past ~25 MB (a 2732 px RGBA square is ~30 MB) and shows
 // black instead.
+// M14: `node scripts/icons.mjs --watch <dir>` renders only the Apple Watch app icon (one 1024 px
+// full-bleed square on the app background; watchOS masks it to a circle, so the mark sits inside the
+// circle's safe area) as AppIcon-watch-1024.png into <dir>, then stops.
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +60,29 @@ const targets = [
   { file: 'icon-maskable-512.png', size: 512, shape: 'full', glyph: 0.56 },
   { file: 'apple-touch-icon.png', size: 180, shape: 'full', glyph: 0.62 },
 ];
+
+/** Apple Watch: one 1024 px square, the mark inside the circular mask (≈ 0.5 of the width). */
+const WATCH = { file: 'AppIcon-watch-1024.png', size: 1024, glyph: 0.5 };
+
+const watchArg = process.argv.indexOf('--watch');
+const watchDir = watchArg >= 0 ? process.argv[watchArg + 1] : undefined;
+if (watchArg >= 0 && !watchDir) throw new Error('--watch needs a directory');
+if (watchDir) {
+  mkdirSync(watchDir, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: WATCH.size, height: WATCH.size } });
+    await page.setContent(
+      `<html><body style="margin:0">${svg(WATCH.size, 'full', WATCH.glyph)}</body></html>`,
+    );
+    await page.screenshot({ path: join(watchDir, WATCH.file) });
+    await page.close();
+    console.log(`${watchDir}/${WATCH.file} (${WATCH.size}x${WATCH.size})`);
+  } finally {
+    await browser.close();
+  }
+  process.exit(0);
+}
 
 const splashArg = process.argv.indexOf('--splash');
 const splashDir = splashArg >= 0 ? process.argv[splashArg + 1] : undefined;
