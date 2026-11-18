@@ -945,3 +945,65 @@ describe('developer log one-sided sets (M13b)', () => {
     });
   });
 });
+
+describe('M14: heart rate never reaches the developer log; head numbers may', () => {
+  const HR = { avgBpm: 147, maxBpm: 173, samples: 31 };
+  const HEAD = { stillPct: 87, hints: 1, counted: 12 };
+
+  it('drops heart-rate settings keys from the snapshot, keeps the watch and AirPods switches', async () => {
+    const watch = { hrInApp: true, recoveryHint: true, sayRecovery: false, saveToHealth: false };
+    const headMotion = { on: true, still: true, neck: false, count: true };
+    const r = await startDevLogSession(
+      db,
+      {
+        id: 'hr1',
+        dayId: 'push-a',
+        startedAt: clock,
+        settings: { unit: 'kg', watch, headMotion, hr: HR, heartRate: 150, hrSamples: [] },
+      },
+      { now },
+    );
+    expect((await db.devlogSessions.get('hr1'))?.settings).toEqual({ unit: 'kg', watch, headMotion });
+    await r.finish();
+  });
+
+  it('strips heart-rate fields from event data at any depth, keeps head numbers', async () => {
+    const r = await start({ id: 'hr2' });
+    const log = { exerciseId: 'Dumbbell_Bicep_Curl', reps: 10, hr: HR, head: HEAD };
+    r.logEvent('SET_DONE', { log, logs: [log], bpm: 150, avgBpm: 147, maxBpm: 173 }, clock);
+    r.logEvent('watchEvent', { type: 'SET_DONE', heartRate: { bpm: 150 } }, clock);
+    await r.finish(clock + 1);
+    const s = must((await exportSession(db, 'hr2')).sessions[0]);
+    expect(s.events.map((e) => e.data)).toEqual([
+      {
+        log: { exerciseId: 'Dumbbell_Bicep_Curl', reps: 10, head: HEAD },
+        logs: [{ exerciseId: 'Dumbbell_Bicep_Curl', reps: 10, head: HEAD }],
+      },
+      { type: 'SET_DONE' },
+    ]);
+    // The caller's object is left alone.
+    expect(log.hr).toBe(HR);
+  });
+
+  it('drops heart-rate events entirely (sample batches, the current value)', async () => {
+    const r = await start({ id: 'hr3' });
+    r.logEvent('hr', { samples: [{ t: 1, bpm: 150 }] }, clock);
+    r.logEvent('heartRate', { bpm: 150 }, clock);
+    r.logEvent('hrBatch', [{ t: 1, bpm: 150 }], clock);
+    r.logEvent('START_SET', { exIndex: 0 }, clock);
+    await r.finish(clock + 1);
+    const s = must((await exportSession(db, 'hr3')).sessions[0]);
+    expect(s.events.map((e) => e.type)).toEqual(['START_SET']);
+  });
+
+  it('nothing heart-rate shaped is in the full export', async () => {
+    const r = await start({ id: 'hr4' });
+    r.logEvent('SET_DONE', { log: { reps: 8, hr: HR } }, clock);
+    await cameraSet(r);
+    await r.finish(clock + 1);
+    const text = JSON.stringify(await exportAll(db));
+    // (Numbers alone aren't checked: the camera angles include values like 147.)
+    expect(text).not.toMatch(/bpm|"hr"|heartRate|avgBpm|maxBpm/i);
+    expect(text).toContain('"log":{"reps":8}');
+  });
+});

@@ -48,6 +48,9 @@ export const CLAUDE_NEVER_SENDS: readonly ClaudeSendItem[] = list([
   { id: 'notes', label: 'Your notes' },
   { id: 'goalWords', label: 'Your goal in your own words' },
   { id: 'camera', label: 'The camera, video and body tracking' },
+  // M14: SetLog.hr / SetLog.head stay out of every brain context (src/core/trainer/brain tests).
+  { id: 'heartRate', label: 'Heart rate from your Apple Watch' },
+  { id: 'headMotion', label: 'Head movement from your AirPods' },
   { id: 'devlog', label: 'The developer log' },
   { id: 'key', label: 'Your key inside the message' },
 ]);

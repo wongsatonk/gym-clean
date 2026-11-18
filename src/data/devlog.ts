@@ -107,8 +107,35 @@ export async function setDevLogEnabled(db: GymDb, on: boolean): Promise<void> {
  */
 const PRIVATE_KEY_RE = /^(health|readiness|chat|coach$|bodyFat|leanMass|bodyComp)/i;
 
+/**
+ * M14: heart rate never enters the developer log (AirPods head numbers may). Any field with a
+ * heart-rate name (`hr`, `hrSamples`, `heartRate…`, `bpm`, `avgBpm`, `maxBpm`, …) is removed at
+ * any depth from the settings snapshot and from event data, and heart-rate events (`hr…`,
+ * `heartRate…`) are not logged at all. The watch switches (`hrInApp` …) are kept.
+ */
+const HR_KEY_RE = /^(hr|hrSamples?|heartRates?|heartRate[A-Z_]\w*|bpm|\w*Bpm)$/;
+const HR_EVENT_RE = /^(hr|heartRate)/i;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== 'object' || v === null) return false;
+  const proto = Object.getPrototypeOf(v) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+/** A copy of `v` without heart-rate fields (plain objects and arrays only; the input is untouched). */
+function withoutHeartRate(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutHeartRate);
+  if (!isPlainObject(v)) return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([k]) => !HR_KEY_RE.test(k))
+      .map(([k, x]) => [k, withoutHeartRate(x)]),
+  );
+}
+
 function withoutPrivate(settings: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(settings).filter(([k]) => !PRIVATE_KEY_RE.test(k)));
+  const kept = Object.fromEntries(Object.entries(settings).filter(([k]) => !PRIVATE_KEY_RE.test(k)));
+  return withoutHeartRate(kept) as Record<string, unknown>;
 }
 
 export type DevLogSessionMeta = {
@@ -324,9 +351,9 @@ class Recorder implements DevLogRecorder {
   }
 
   logEvent(type: string, data?: unknown, t?: number): void {
-    if (!this.active) return;
+    if (!this.active || HR_EVENT_RE.test(type)) return;
     const ev: DevLogEvent = { t: t ?? this.now(), type };
-    if (data !== undefined) ev.data = data;
+    if (data !== undefined) ev.data = withoutHeartRate(data);
     this.events.push(ev);
   }
 

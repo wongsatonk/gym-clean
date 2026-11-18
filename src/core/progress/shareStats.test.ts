@@ -138,6 +138,25 @@ describe('shareStats', () => {
   });
 });
 
+describe('shareStats ignores M14 heart rate and head motion', () => {
+  it('the same stats and lead text with and without SetLog.hr / head', () => {
+    const { sessions, sets } = flat(october);
+    const withFields = sets.map((x) => ({
+      ...x,
+      hr: { avgBpm: 147, maxBpm: 173, samples: 31 },
+      head: { stillPct: 87, hints: 1, counted: 12 },
+    }));
+    const a = shareStats('2026-10', sessions, sets, at(2026, 11, 17));
+    const b = shareStats('2026-10', sessions, withFields, at(2026, 11, 17));
+    expect(b).toEqual(a);
+    for (const lead of leadOptions(b)) {
+      const text = shareLeadText(lead, b, 'kg');
+      expect(text).toEqual(shareLeadText(lead, a, 'kg'));
+      expect(JSON.stringify(text)).not.toMatch(/bpm|heart|\b147\b|\b173\b|\b87\b/i);
+    }
+  });
+});
+
 describe('leads', () => {
   const full = { sessionsDone: 12, volumeKg: 23_456.4, streakWeeks: 4 };
 

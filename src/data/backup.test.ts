@@ -1147,3 +1147,81 @@ describe('M13b one-sided sets in backups', () => {
     }
   });
 });
+
+describe('M14 heart rate and head motion on sets in backups', () => {
+  const HR = { avgBpm: 128, maxBpm: 151, samples: 17 };
+  const HEAD = { stillPct: 90, hints: 1, counted: 12 };
+
+  it('round-trips SetLog.hr and SetLog.head (incl. a one-sided set and a partial head block)', async () => {
+    await a.sets.add({ ...SET_ROW, hr: HR, head: HEAD });
+    await a.sets.add({
+      ...SET_ROW,
+      setIndex: 1,
+      hr: HR,
+      sides: { right: { reps: 10, partials: 0 }, left: { reps: 9, partials: 0 } },
+    });
+    await a.sets.add({ ...SET_ROW, setIndex: 2, head: { hints: 0 } });
+    const file = await exportAll(a, { appVersion: 't', now: T0 });
+    await importAll(b, viaFile(file));
+    const rows = (await b.sets.toArray()).sort((x, y) => x.setIndex - y.setIndex);
+    expect(rows.map((r) => r.hr)).toEqual([HR, HR, undefined]);
+    expect(rows.map((r) => r.head)).toEqual([HEAD, undefined, { hints: 0 }]);
+    expect(rows[1]?.sides?.left).toEqual({ reps: 9, partials: 0 });
+  });
+
+  it('still loads an older backup whose sets have neither', async () => {
+    const f = await exportAll(a, { appVersion: '1.16.1', now: T0 });
+    f.tables.sets = [{ ...SET_ROW, id: 1 }];
+    await importAll(b, viaFile(f));
+    const row = await b.sets.get(1);
+    expect(row?.hr).toBeUndefined();
+    expect(row?.head).toBeUndefined();
+  });
+
+  const refuse = async (field: 'hr' | 'head', value: unknown): Promise<void> => {
+    const f = await exportAll(a, { appVersion: 't', now: T0 });
+    const text = JSON.stringify({
+      ...f,
+      tables: { ...f.tables, sets: [{ ...SET_ROW, id: 1, [field]: value }] },
+    });
+    let err: unknown = null;
+    try {
+      validateBackup(b, text);
+    } catch (e) {
+      err = e;
+    }
+    expect(err, `${field} ${JSON.stringify(value)}`).toBeInstanceOf(BackupError);
+    expect((err as BackupError).code).toBe('corrupt');
+    expect((err as BackupError).message).toContain(field);
+  };
+
+  it('refuses a badly shaped hr with code corrupt', async () => {
+    for (const hr of [
+      128,
+      '128 bpm',
+      null,
+      [128, 151],
+      { avgBpm: 128, maxBpm: 151 },
+      { avgBpm: '128', maxBpm: 151, samples: 17 },
+      { avgBpm: 128, maxBpm: Number.NaN, samples: 17 },
+      { avgBpm: -1, maxBpm: 151, samples: 17 },
+      { avgBpm: 128, maxBpm: 151, samples: 1.5 },
+    ])
+      await refuse('hr', hr);
+  });
+
+  it('refuses a badly shaped head with code corrupt', async () => {
+    for (const head of [
+      90,
+      'still',
+      null,
+      [90],
+      { stillPct: '90' },
+      { stillPct: 100.5 },
+      { stillPct: -1 },
+      { hints: -1 },
+      { counted: 2.5 },
+    ])
+      await refuse('head', head);
+  });
+});
