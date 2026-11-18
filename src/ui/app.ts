@@ -381,6 +381,10 @@ import { createCoachVoiceSettings } from './coachVoiceSettings';
 import { createFuel } from './fuel/fuelController';
 import { createFoodVisionHost } from './fuel/foodVisionHost';
 import { createHealthHost } from './healthHost';
+import { createWatchHost } from './watchHost';
+import type { RestView } from './screens/rest';
+import { loadWatch } from '../native/watch';
+import { watchSettingsScreen } from './screens/watchSettings';
 import { isAppRoute } from '../core/todo/routes';
 import type {
   AppRoute,
@@ -439,6 +443,8 @@ type View =
   // M12 slice 2: Settings → Coach, Reminders, and the dev-only Coach eval (iPhone app).
   | { screen: 'coachSettings' }
   | { screen: 'reminders' }
+  // M14: Settings → Apple Watch.
+  | { screen: 'watchSettings' }
   | { screen: 'brainEval' }
   // M13: Settings → About and its open-source credits; the first-launch flow.
   | { screen: 'about' }
@@ -845,7 +851,11 @@ export function mountApp(root: HTMLElement): void {
         areaLabel: bodyAreaLabel,
         muscleLabel,
       }),
-      ...settingsSearchItems({ owner: ownerOn() }),
+      ...settingsSearchItems({
+        owner: ownerOn(),
+        // The iPhone app's sections (Health, Watch, AirPods, Reminders) aren't on the web.
+        has: (k) => Boolean(native) || !['health', 'watch', 'airpods', 'reminders'].includes(k),
+      }),
       ...learnSearchItems(LEARN_CARDS),
     ]);
   }
@@ -1263,8 +1273,7 @@ export function mountApp(root: HTMLElement): void {
     history: SetLog[];
   } | null = null;
   // M4e Rest: the mounted Rest screen's cheap per-tick updater (clock + ring).
-  let restView: { update(remainingMs: number, targetMs: number): void; dispose(): void } | null =
-    null;
+  let restView: RestView | null = null;
   // Hands-free (M5c): the exercise the open camera counts, and the pre-roll for the next set.
   let cameraExerciseId: string | null = null;
   // The hands-free setting the open camera was created with (Settings can't change it mid-camera).
@@ -1406,10 +1415,14 @@ export function mountApp(root: HTMLElement): void {
   }
 
   /** Hands-free rest panel on the camera: clock, next set, coach tip and Fix. */
-  function updateCameraRest(s: SessionState): void {
+  function updateCameraRest(
+    s: SessionState,
+    ws: ReturnType<typeof watchHost.restStrip> | null = null,
+  ): void {
     if (!camera || s.phase !== 'rest') return;
     const p = currentPlanned(s);
     camera.setRest({
+      ...(ws ? { hrLine: ws.hrLine, watch: ws.watch } : {}),
       restMs: s.restTargetSec * 1000 - restElapsedMs(s, now()),
       nextLine: (() => {
         const warm = currentWarmup(s);
@@ -1535,6 +1548,8 @@ export function mountApp(root: HTMLElement): void {
         return myGymView();
       case 'coachSettings':
         return coachSettingsView();
+      case 'watchSettings':
+        return watchSettingsView();
       case 'reminders':
         return remindersView();
       case 'brainEval':
@@ -1584,6 +1599,7 @@ export function mountApp(root: HTMLElement): void {
       case 'healthSettings':
       case 'progressPhotos':
       case 'coachSettings':
+      case 'watchSettings':
       case 'reminders':
       case 'brainEval':
       case 'about':
@@ -1673,6 +1689,7 @@ export function mountApp(root: HTMLElement): void {
     fuel.closeSheet();
     view = { screen: 'today', upNextDayId: null, stats: null };
     render();
+    watchHost.sessionChanged(null); // M14: the watch goes back to "Start on your iPhone"
     void loadUpNext();
     void fuel.refresh().then(() => {
       if (view.screen === 'today') render();
@@ -3018,6 +3035,64 @@ export function mountApp(root: HTMLElement): void {
   // Nothing here makes a network request: Apple's model, speech and notifications run on the
   // phone. The PWA keeps the rules brain, shows no mic and no source badge, and has no reminders.
   const native = nativeShell();
+
+  // ---------- M14 wiring A: Apple Watch (watchHost.ts; iPhone app only, nothing on the web) ----------
+  const watchHost = createWatchHost({
+    db,
+    now: () => now(),
+    unit: () => unit,
+    exerciseName,
+    dayName: () => (trainer ? (effDay(trainer, todayDate()).day?.name ?? undefined) : undefined),
+    session: () => (view.screen === 'session' && view.s.phase !== 'summary' ? view.s : null),
+    dispatch: (e) => dispatch(e),
+    nextSide: () => {
+      if (view.screen === 'session') nextSide(view.s);
+    },
+    onChange: () => {
+      if (view.screen === 'watchSettings') render();
+      else if (view.screen === 'session' && view.s.phase === 'rest') {
+        const ws = watchHost.restStrip(view.s);
+        restView?.setWatch(ws);
+        if (camera?.mode === 'rest') updateCameraRest(view.s, ws);
+      }
+    },
+    speak: (t) => voice.speak(t, { kind: 'cue' }),
+    loadWatch: () => (native ? loadWatch() : Promise.resolve(null)),
+    logError: (err) => logDbError(err),
+  });
+  void watchHost
+    .start()
+    .then(() => watchHost.sessionChanged(view.screen === 'session' ? view.s : null));
+
+  function openWatchSettings(): void {
+    rememberSettingsScroll();
+    view = { screen: 'watchSettings' };
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function watchSettingsView(): HTMLElement {
+    const access = watchHost.healthAccess();
+    return watchSettingsScreen(
+      {
+        native: Boolean(native),
+        status: watchHost.status(),
+        ...(access ? { healthAccess: access } : {}),
+        settings: watchHost.settings(),
+      },
+      {
+        onBack: backToSettings,
+        onChange: (next) => {
+          void watchHost
+            .setSettings(next)
+            .catch(logDbError)
+            .then(() => {
+              if (view.screen === 'watchSettings') render();
+            });
+        },
+      },
+    );
+  }
   let gymBrain: GymBrain | null = null;
   let speech: Speech | null = null;
   let reminders: Reminders | null = null;
@@ -3789,6 +3864,16 @@ export function mountApp(root: HTMLElement): void {
             // The build hash is an owner surface: owner off → no build in the row or the copy.
             build: isVisible('buildHash', ownerOn()) ? APP_BUILD : '',
             native,
+            // M14: the watch row reads the shared bridge and the last Health answer from it.
+            watchHealthAccess: () => Promise.resolve(watchHost.healthAccess()),
+            ...(native
+              ? {
+                  watch: async () => {
+                    const w = watchHost.bridge() ?? (await loadWatch());
+                    return w;
+                  },
+                }
+              : {}),
           }),
         ),
         // The build hash is an owner surface (M13); the version line follows owner mode.
@@ -4027,6 +4112,10 @@ export function mountApp(root: HTMLElement): void {
         return;
       // M14: Settings → Apple Watch / AirPods / clip recorder land in tasks 24–25; Settings until then.
       case 'settings/watch':
+        setEnter('settings');
+        if (native) openWatchSettings();
+        else goTab('settings');
+        return;
       case 'settings/airpods':
       case 'settings/headclip':
         goTab('settings');
@@ -5145,6 +5234,7 @@ export function mountApp(root: HTMLElement): void {
           view = { screen: 'myGym' };
           render();
         },
+        ...(native ? { onWatch: () => openWatchSettings() } : {}),
         onHealth: () => {
           view = { screen: 'healthSettings' };
           render();
@@ -5559,7 +5649,9 @@ export function mountApp(root: HTMLElement): void {
     if (s === prev) return;
     view = { screen: 'session', s, sheet: null };
 
-    for (const log of s.logs.slice(prev.logs.length)) void saveSet(db, log).catch(logDbError);
+    // M14: a set saved at Set done carries its watch heart rate (when there is one).
+    for (const log of s.logs.slice(prev.logs.length))
+      void saveSet(db, watchHost.saveLog(log)).catch(logDbError);
     // M12 1b: SET_EFFORT replaces the last log in place (no new log), so its row is updated here.
     if (e.type === 'SET_EFFORT') {
       const last = s.logs.at(-1);
@@ -5590,6 +5682,7 @@ export function mountApp(root: HTMLElement): void {
     speakFocusCue(prev, s);
     speakBetweenSets(s);
     speakSideStart(prev, s);
+    watchHost.sessionChanged(s.phase === 'summary' ? null : s); // M14: the watch follows
   }
 
   /**
@@ -5794,7 +5887,10 @@ export function mountApp(root: HTMLElement): void {
     const cue = cues.at(-1);
     if (cue) voice.speak(restCueText(cue.kind, upcoming(s)));
     restView?.update(s.restTargetSec * 1000 - elapsed, s.restTargetSec * 1000);
-    if (camera?.mode === 'rest') updateCameraRest(s);
+    // M14: heart rate + the back-down line (fires once per rest; "Say it" speaks it).
+    const ws = watchHost.restStrip(s);
+    restView?.setWatch(ws);
+    if (camera?.mode === 'rest') updateCameraRest(s, ws);
   }
 
   function upcoming(s: SessionState) {
