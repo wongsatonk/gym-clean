@@ -235,5 +235,8 @@
   "Hanging_Leg_Raise": {
     "needs": [["pull-up-bar"]],
     "replaceWith": ["Flat_Bench_Lying_Leg_Raise", "Reverse_Crunch"]
+  },
+  "Dumbbell_Shrug": {
+    "needs": [["dumbbells"]]
   }
 }

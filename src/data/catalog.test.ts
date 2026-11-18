@@ -615,3 +615,63 @@ describe('abs set (M13c)', () => {
       expect(areaForWord(w), w).toBe('core');
   });
 });
+
+// M14 task 9: the dumbbell shrug, vendored verbatim from free-exercise-db (Unlicense) at commit
+// f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5 (exercises/Dumbbell_Shrug.json, the M13c pin; images
+// dropped like every vendored entry). Counted by the AirPods head counter (SPEC M14 goal 6), not
+// by the camera; joins the Library through its data like any catalog exercise.
+describe('dumbbell shrug (M14)', () => {
+  const GENDERED =
+    /\b(he|him|his|himself|she|her|hers|herself|man|men|guy|guys|bro|bros|dude|dudes|lads?|boys?|girls?)\b/i;
+
+  it('is the upstream entry, verbatim (minus images)', () => {
+    expect(exerciseById('Dumbbell_Shrug')).toEqual({
+      id: 'Dumbbell_Shrug',
+      name: 'Dumbbell Shrug',
+      force: 'pull',
+      level: 'beginner',
+      mechanic: 'isolation',
+      equipment: 'dumbbell',
+      category: 'strength',
+      primaryMuscles: ['traps'],
+      secondaryMuscles: [],
+      instructions: [
+        'Stand erect with a dumbbell on each hand (palms facing your torso), arms extended on the sides.',
+        'Lift the dumbbells by elevating the shoulders as high as possible while you exhale. Hold the contraction at the top for a second. Tip: The arms should remain extended at all times. Refrain from using the biceps to help lift the dumbbells. Only the shoulders should be moving up and down.',
+        'Lower the dumbbells back to the original position.',
+        'Repeat for the recommended amount of repetitions.',
+      ],
+    });
+  });
+
+  it('sits in the shoulders area (traps), not in the default program', () => {
+    expect(bodyAreaOf('traps')).toBe('shoulders');
+    expect(allPlanned.map((p) => p.exerciseId)).not.toContain('Dumbbell_Shrug');
+  });
+
+  it('has a short cue and 2-3 how-to lines in coaching words, written for anyone', () => {
+    const cue = cueFor('Dumbbell_Shrug');
+    expect(cue.split(/\s+/).length, cue).toBeLessThanOrEqual(8);
+    const h = howToFor('Dumbbell_Shrug');
+    expect(h?.lines.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(h?.lines.length ?? 0).toBeLessThanOrEqual(3);
+    for (const t of [cue, ...(h?.lines ?? []), h?.focus ?? '', h?.tempo ?? '']) {
+      expect(t.length, t).toBeLessThanOrEqual(70);
+      expect(t, t).not.toMatch(banned);
+      expect(checkCopy(t).ok, t).toBe(true);
+      expect(t, t).not.toMatch(GENDERED);
+    }
+    expect(h?.focus).toMatch(/^Focus: /);
+    expect(h?.tempo).toMatch(/\bLower 2 s\b/);
+  });
+
+  it('needs dumbbells (doable in the default gym)', () => {
+    expect(kitNeeds('Dumbbell_Shrug')).toEqual([['dumbbells']]);
+    expect(gymCanDo('Dumbbell_Shrug', defaultGymProfile())).toBe(true);
+  });
+
+  it('has no camera rule and is two-sided (the head counter may count it)', () => {
+    expect(ruleFor('Dumbbell_Shrug')).toBeUndefined();
+    expect(isOneSided('Dumbbell_Shrug')).toBe(false);
+  });
+});

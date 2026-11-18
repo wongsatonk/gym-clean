@@ -628,5 +628,14 @@
     ],
     "focus": "Focus: abs, mostly the lower part.",
     "tempo": "Lift 1 s · Lower 2 s"
+  },
+  "Dumbbell_Shrug": {
+    "lines": [
+      "Stand tall, a dumbbell in each hand, arms long by your sides.",
+      "Lift your shoulders straight up toward your ears, arms stay long.",
+      "Pause for a second at the top, then lower slowly."
+    ],
+    "focus": "Focus: upper back (traps).",
+    "tempo": "Lift 1 s · Hold 1 s · Lower 2 s"
   }
 }
