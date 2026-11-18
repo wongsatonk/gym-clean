@@ -187,6 +187,34 @@ final class GymHealthMappingTests: XCTestCase {
         XCTAssertFalse(GymHealthMapping.isOwnSource("", appBundleId: ""))
     }
 
+    // M14 task 17b: a workout saved by the watch app (`<iOS id>.watchkitapp`) is also our own, so
+    // it is never read back into the weekly load. Nothing else that merely shares the prefix is.
+    func testOwnSourceFilterCoversTheWatchApp() {
+        let app = "com.example.gymclean"
+        XCTAssertTrue(GymHealthMapping.isOwnSource(app, appBundleId: app))
+        XCTAssertTrue(GymHealthMapping.isOwnSource("\(app).watchkitapp", appBundleId: app))
+
+        // Apple's Workout app, WHOOP and other apps are never own.
+        XCTAssertFalse(GymHealthMapping.isOwnSource("com.apple.health.workout", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("com.apple.SessionTrackerApp", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("com.whoop.iphone", appBundleId: app))
+
+        // Other ids with the iOS id as a prefix are not own.
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app).widget", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app).watchkitapp.extension", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app).watchkitappx", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app)2", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app)2.watchkitapp", appBundleId: app))
+        XCTAssertFalse(GymHealthMapping.isOwnSource(".watchkitapp", appBundleId: app))
+
+        // Matching is exact (bundle ids are case-sensitive here, like today's iOS check).
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app).WatchKitApp", appBundleId: app))
+
+        // No app id → nothing is own, not even a bare `.watchkitapp` id.
+        XCTAssertFalse(GymHealthMapping.isOwnSource(".watchkitapp", appBundleId: ""))
+        XCTAssertFalse(GymHealthMapping.isOwnSource("\(app).watchkitapp", appBundleId: nil))
+    }
+
     func testTypeNamesMatchTheTypeScriptSide() {
         XCTAssertEqual(
             GymHealthKind.allCases.map(\.rawValue),

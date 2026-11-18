@@ -143,9 +143,14 @@ public enum GymHealthMapping {
         return sessions.sorted { ($0.start, $0.source) < ($1.start, $1.source) }
     }
 
+    /// Suffix Xcode's "Watch app for Existing iOS App" template gives the embedded watch app.
+    public static let watchAppSuffix = ".watchkitapp"
+
+    /// True for Gym Clean's own workouts: the iOS app's bundle id, or (M14) the watch app's
+    /// `<iOS id>.watchkitapp`. Exact matches only; nothing else that shares the prefix.
     public static func isOwnSource(_ bundleId: String, appBundleId: String?) -> Bool {
         guard let app = appBundleId, !app.isEmpty else { return false }
-        return bundleId == app
+        return bundleId == app || bundleId == app + watchAppSuffix
     }
 
     /// Stable camelCase name of a workout type (the Swift case name), e.g. "running".
