@@ -244,7 +244,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 20.
 - [x] 22. [main] **Done 2026-11-18:** merged (86b2bbf) and pushed with his OK; two older e2e timing fixes on CI (m13-polish Start height polled cd4484d, revealNotice retries fef4c8e); main CI green run 44344290323 (10.5 min incl. deploy); live site serves 1.16.0. Merge + ask to push (mention: vendored abs entries from free-exercise-db at commit <sha>; abs join a plan only through a focus or the intake; the Claude card sends nothing).
   - Deps: 21.
-- [ ] 23. [main] Install on his iPhone: push-notify him to plug the phone in, `npm run ios:install` (bundle checks included), then Settings → Self-check all ✓; paste the result here.
+- [x] 23. [main] **Done 2026-11-18:** `npm run ios:install` → Gym Clean 1.16.0 (build 407, git 3e19c77) on his iPhone, both bundle checks passed; on-phone Settings → Self-check "All 8 ready" (pose engine loaded GPU, camera allowed, 27 English voices, storage works), screenshot taken. Install on his iPhone: push-notify him to plug the phone in, `npm run ios:install` (bundle checks included), then Settings → Self-check all ✓; paste the result here.
   - Deps: 22 (or 21, if he wants it on the phone before the merge).
 - [ ] 24. 🧍 **Checkpoint K3** (his iPhone, a normal week): the moving background at the gym and at home + an hour with Moving glow vs Plain (battery %, any warmth), search (Thai, dates, chat, meals) finds what he types, badges + Practice help set up before a set, choosing abs through a focus works the way he meant, the coach knows his plan and the Claude card is clear, anything in the Library hard to find, Choose from library opens Photos in the iPhone app and recognises a saved meal photo.
   - Deps: 23.
