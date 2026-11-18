@@ -8,6 +8,8 @@
 // To-dos section while owner mode is on and in its own section when it is off (`ownerSection`).
 // Some sections show only when app.ts passes their callback (Health, Reminders, …):
 // `settingsSearchItems({ owner, has })` drops the ones the Settings screen won't render.
+// M14: "Apple Watch" (section 'watch') and "AirPods" (section 'airpods') render only with
+// `onWatch` / `onAirPods`, so app.ts's `has` must answer for those keys too.
 import type { SearchItem } from '../../core/types';
 
 export type SettingsSearchItem = SearchItem & {
@@ -114,6 +116,30 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     'steps',
     'sleep',
     'heart rate',
+  ]),
+  item('watch', 'Apple Watch', 'Remote, heart rate and Save to Apple Health', [
+    'apple watch',
+    'watch',
+    'wrist',
+    'remote',
+    'heart rate',
+    'bpm',
+    'save to apple health',
+    'save to health',
+    'workout',
+    'ready hint',
+  ]),
+  item('airpods', 'AirPods', 'Head movement hints and counted reps', [
+    'airpods',
+    'air pods',
+    'headphones',
+    'earbuds',
+    'head',
+    'head movement',
+    'head still',
+    'neck',
+    'motion',
+    'count reps',
   ]),
   item('coach', 'Coach', 'Who answers, and when replies are spoken', [
     'coach',

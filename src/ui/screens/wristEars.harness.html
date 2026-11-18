@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Dev-only visual check for M14 task 21 (Settings → Apple Watch, Settings → AirPods, the AirPods
+     why page) with made-up states. Not part of the build or the app. Open on the dev server:
+     /src/ui/screens/wristEars.harness.html?view=watch&status=reachable&access=notAsked&save=0
+     view = watch | watch-explain | airpods | airpods-why | pwa-watch | pwa-airpods
+     status (watch) = reachable | notReachable | notInstalled | noWatch
+     access (watch) = notAsked | granted | denied
+     avail (airpods) = available | noAirPods | unsupported
+     auth (airpods) = granted | denied | prompt; on=1 turns AirPods on.
+     Taps update the screen like main would (window.harnessLog lists the callbacks). -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Wrist and ears harness</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import '@fontsource/barlow-condensed/latin-700.css';
+      import '@fontsource/barlow/latin-400.css';
+      import '@fontsource/barlow/latin-600.css';
+      import '@fontsource/barlow/latin-700.css';
+      import { watchSettingsScreen } from './watchSettings.ts';
+      import { airpodsSettingsScreen } from './airpodsSettings.ts';
+      import {
+        HEAD_MOTION_SETTINGS_DEFAULT,
+        WATCH_SETTINGS_DEFAULT,
+      } from '../../data/wristEars.ts';
+
+      const q = new URLSearchParams(location.search);
+      const view = q.get('view') ?? 'watch';
+      const app = document.getElementById('app');
+      const log = (...a) =>
+        (window.harnessLog = [...(window.harnessLog ?? []), a.map(String).join(' ')]);
+
+      if (view.includes('watch')) {
+        let settings = { ...WATCH_SETTINGS_DEFAULT, saveToHealth: q.get('save') === '1' };
+        const show = () =>
+          app.replaceChildren(
+            watchSettingsScreen(
+              {
+                native: !view.startsWith('pwa'),
+                status: q.get('status') ?? 'reachable',
+                healthAccess: q.get('access') ?? undefined,
+                settings,
+              },
+              {
+                onBack: () => log('back'),
+                onChange: (next) => (log('change', JSON.stringify(next)), (settings = next), show()),
+              },
+            ),
+          );
+        show();
+        if (view === 'watch-explain')
+          document.querySelector('[data-setting="watch-save-health"]').click();
+      } else {
+        let settings = { ...HEAD_MOTION_SETTINGS_DEFAULT, on: q.get('on') === '1' };
+        let auth = q.get('auth') ?? 'granted';
+        let asking = false;
+        const show = () =>
+          app.replaceChildren(
+            airpodsSettingsScreen(
+              {
+                native: !view.startsWith('pwa'),
+                availability: q.get('avail') ?? 'available',
+                authorization: auth,
+                settings,
+                asking,
+              },
+              {
+                onBack: () => log('back'),
+                onChange: (next) => (log('change', JSON.stringify(next)), (settings = next), show()),
+                onAllowMotion: () => {
+                  log('allowMotion');
+                  asking = true;
+                  show();
+                  setTimeout(() => {
+                    asking = false;
+                    auth = 'granted';
+                    settings = { ...settings, on: true };
+                    show();
+                  }, 400);
+                },
+              },
+            ),
+          );
+        show();
+        if (view === 'airpods-why') {
+          auth = 'prompt';
+          show();
+          document.querySelector('[data-setting="airpods-on"]').click();
+        }
+      }
+    </script>
+  </body>
+</html>
