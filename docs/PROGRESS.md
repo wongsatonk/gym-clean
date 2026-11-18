@@ -242,7 +242,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 18, 19.
 - [x] 21. [verifier] **PASS 2026-11-18 on re-verify** (first pass FAIL: badges over the preview's Start bar, fixed in 9fcc10d; evidence in "Verification evidence → M13c"). Verify milestone against SPEC M13c acceptance criteria: `npm run check`, the **one full** `npm run e2e`, `npm run build` (1.16.0), contrast numbers and the moving-glow perf trace from task 9 (re-run once), the 390×844 screenshots listed in SPEC as `docs/screenshots/m13c-verify-*`, console clean; re-run the store set in `scripts/screenshots.mjs` so it shows the new background; evidence into "Verification evidence → M13c".
   - Deps: 20.
-- [ ] 22. [main] Merge + ask to push (mention: vendored abs entries from free-exercise-db at commit <sha>; abs join a plan only through a focus or the intake; the Claude card sends nothing).
+- [x] 22. [main] **Done 2026-11-18:** merged (86b2bbf) and pushed with his OK; two older e2e timing fixes on CI (m13-polish Start height polled cd4484d, revealNotice retries fef4c8e); main CI green run 44344290323 (10.5 min incl. deploy); live site serves 1.16.0. Merge + ask to push (mention: vendored abs entries from free-exercise-db at commit <sha>; abs join a plan only through a focus or the intake; the Claude card sends nothing).
   - Deps: 21.
 - [ ] 23. [main] Install on his iPhone: push-notify him to plug the phone in, `npm run ios:install` (bundle checks included), then Settings → Self-check all ✓; paste the result here.
   - Deps: 22 (or 21, if he wants it on the phone before the merge).
