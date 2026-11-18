@@ -155,6 +155,23 @@ describe('watchSettingsScreen', () => {
     ]);
   });
 
+  it('"Heart rate in the app" off: Ready hint and Say it are hidden, their values kept', () => {
+    const { el, calls } = render({
+      settings: { ...WATCH_SETTINGS_DEFAULT, hrInApp: false, sayRecovery: true },
+    });
+    expect(all(el, 'role', 'switch').map((s) => s.getAttribute('data-setting'))).toEqual([
+      'watch-hr',
+      'watch-save-health',
+    ]);
+    expect(all(el, 'data-watch-row', 'recoveryHint')).toHaveLength(0);
+    expect(all(el, 'data-watch-row', 'sayRecovery')).toHaveLength(0);
+    // Turning heart rate back on keeps the hidden switches as they were.
+    sw(el, 'watch-hr').click();
+    expect(calls.changes).toEqual([
+      { ...WATCH_SETTINGS_DEFAULT, hrInApp: true, sayRecovery: true },
+    ]);
+  });
+
   it('the help text says to keep the iPhone unlocked with the screen on', () => {
     const { el } = render();
     expect(text(one(el, 'data-watch-keep-unlocked'))).toBe(WATCH_SETTINGS_COPY.keepUnlocked);

@@ -285,7 +285,7 @@ import {
 } from './shareMonth';
 import { saveFile } from './saveFile';
 import { ONE_SIDED_COPY, otherSide } from '../core/exercises/oneSided';
-import { oneSidedView } from './oneArm';
+import { oneSidedView, sideOfTurn, speakSideSwitch } from './oneArm';
 import { APP_NAME } from '../core/brand';
 import { reducedMotion, screenEntrance, type EnterDir } from './motion';
 import { undoToast, type UndoToast } from './coach/undoToast';
@@ -383,13 +383,12 @@ import { createFoodVisionHost } from './fuel/foodVisionHost';
 import { createHealthHost } from './healthHost';
 import { createWatchHost } from './watchHost';
 import { createHeadHost } from './headHost';
-import { loadHeadMotion, type HeadMotionAuthorization } from '../native/headMotion';
+import type { HeadMotion, HeadMotionAuthorization } from '../native/headMotion';
 import { airpodsSettingsScreen, type AirPodsAvailability } from './screens/airpodsSettings';
 import { headClipScreen, type HeadClipScreen } from './screens/headClip';
 import { clipFolderFromName } from './screens/headClipFile';
 import { HEAD_RULES } from '../core/exercises/headRules';
 import type { RestView } from './screens/rest';
-import { loadWatch } from '../native/watch';
 import { watchSettingsScreen } from './screens/watchSettings';
 import { isAppRoute } from '../core/todo/routes';
 import type {
@@ -2180,6 +2179,8 @@ export function mountApp(root: HTMLElement): void {
     if (s.phase === 'summary') onFinished(s);
     syncCamera();
     render();
+    headHost.sessionChanged(start, s); // M14: the running set may have changed
+    watchHost.sessionChanged(s);
   }
 
   /** The session row records what this workout ran with (stalls skip adjusted sessions). */
@@ -3070,16 +3071,26 @@ export function mountApp(root: HTMLElement): void {
   const native = nativeShell();
 
   // ---------- M14 wiring A: Apple Watch (watchHost.ts; iPhone app only, nothing on the web) ----------
+  // M14: the native modules load only in the iPhone app (never a request on the web).
+  const loadWatch = async () => (await import('../native/watch')).loadWatch();
+  const loadHeadMotion = async (): Promise<HeadMotion> =>
+    (await import('../native/headMotion')).loadHeadMotion();
   const watchHost = createWatchHost({
     db,
     now: () => now(),
     unit: () => unit,
     exerciseName,
     dayName: () => (trainer ? (effDay(trainer, todayDate()).day?.name ?? undefined) : undefined),
-    session: () => (view.screen === 'session' && view.s.phase !== 'summary' ? view.s : null),
+    // The Summary too: the watch shows sets, time and average heart rate until you leave it.
+    session: () => (view.screen === 'session' ? view.s : null),
     dispatch: (e) => dispatch(e),
     nextSide: () => {
-      if (view.screen === 'session') nextSide(view.s);
+      if (view.screen !== 'session') return;
+      // Same as the phone's Next arm button: the switch line first, then the side.
+      const side = oneSidedView(currentPlanned(view.s).exerciseId, view.s);
+      if (side?.turn === 'first' && !view.s.doneSide)
+        speakSideSwitch(side.limb, sideOfTurn('second'));
+      nextSide(view.s);
     },
     onChange: () => {
       if (view.screen === 'watchSettings') render();
@@ -4257,16 +4268,14 @@ export function mountApp(root: HTMLElement): void {
         setEnter('settings');
         openReminders();
         return;
-      // M14: Settings → Apple Watch / AirPods / clip recorder land in tasks 24–25; Settings until then.
+      // M14: Settings → Apple Watch / AirPods (the web shows the iPhone-app line) / clip recorder.
       case 'settings/watch':
         setEnter('settings');
-        if (native) openWatchSettings();
-        else goTab('settings');
+        openWatchSettings();
         return;
       case 'settings/airpods':
         setEnter('settings');
-        if (native) void openAirPodsSettings();
-        else goTab('settings');
+        void openAirPodsSettings();
         return;
       case 'settings/headclip':
         setEnter('settings');
@@ -5386,9 +5395,9 @@ export function mountApp(root: HTMLElement): void {
           view = { screen: 'myGym' };
           render();
         },
-        ...(native
-          ? { onWatch: () => openWatchSettings(), onAirPods: () => void openAirPodsSettings() }
-          : {}),
+        // M14: on the web these open the "works in the iPhone app" line (like Health).
+        onWatch: () => openWatchSettings(),
+        onAirPods: () => void openAirPodsSettings(),
         onHealth: () => {
           view = { screen: 'healthSettings' };
           render();
@@ -5697,6 +5706,8 @@ export function mountApp(root: HTMLElement): void {
     }).catch(logDbError);
     startTicker();
     render();
+    watchHost.sessionChanged(s); // M14: the watch shows set 1 at once
+    headHost.sessionChanged(null, s); // M14: AirPods start on set 1 when it has a head rule
     speakFocusCue(null, s);
     speakSideStart(null, s);
     speakBetweenSets(s);
@@ -5837,7 +5848,7 @@ export function mountApp(root: HTMLElement): void {
     speakFocusCue(prev, s);
     speakBetweenSets(s);
     speakSideStart(prev, s);
-    watchHost.sessionChanged(s.phase === 'summary' ? null : s); // M14: the watch follows
+    watchHost.sessionChanged(s); // M14: the watch follows (Summary included)
   }
 
   /**

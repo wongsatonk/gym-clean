@@ -10,6 +10,9 @@
 // only "Turn on" calls back. Turning it off is one tap. Under the switch, in both states, the
 // "Either way…" line says the session's heart rate and calories stay in Health regardless.
 //
+// "Ready hint" and "Say it" need heart rate in the app: hidden while "Heart rate in the app" is
+// off (their stored values are kept and come back with it).
+//
 // PWA (no native bridge): only the line "Apple Watch and AirPods work in the iPhone app."
 //
 // Copy: switch labels, the Save to Health lines and the Health access lines are core's
@@ -236,7 +239,10 @@ export function watchSettingsScreen(
     h(
       'ul',
       { class: 'we-list', 'aria-label': WATCH_TITLE },
-      ...WATCH_SWITCHES.map((w) => plainRow(w.key, w.setting, s, actions.onChange)),
+      // Ready hint and Say it need heart rate in the app: hidden while it is off (values kept).
+      ...WATCH_SWITCHES.filter((w) => s.hrInApp || w.key === 'hrInApp').map((w) =>
+        plainRow(w.key, w.setting, s, actions.onChange),
+      ),
       saveRow(s, actions.onChange),
     ),
     iconLine('help', WATCH_SETTINGS_COPY.keepUnlocked, { 'data-watch-keep-unlocked': true }),
