@@ -1274,7 +1274,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - For an exercise with a head rule and the switches on: `start()` at START_SET, `stop()` at SET_DONE / pause / leave (never in Practice); frames → detectors → hints through cameraView's hint input (25a) when the camera is on, else the voice queue with the same cooldown; head-counted reps → `SET_COUNTED` (camera wins when on); `setHead` on SET_DONE; routes `settings/airpods`, `settings/headclip` (owner mode only via `isVisible('headClip')`).
   - Done when: `npm run check`; manual run with the fake bridge (drift clip → spoken hint between reps; calf-raise clip counted); no frames kept after Stop.
   - Deps: 10, 12, 21, 22, 24 (same file), 25a.
-- [ ] 25a. [ui-engineer] cameraView takes an outside hint (new 2026-11-18).
+- [x] 25a. [ui-engineer] cameraView takes an outside hint (new 2026-11-18). **Done 2026-11-18:** `camera.hint(text, kind, onSpoken?)` → 'spoken' | 'waiting' | 'dropped' | 'off' | 'none'; shares the 6 s coach cooldown both ways, never over a count word, off outside a running set and in Practice; dev log `headHint` (no text); 17 tests; camera specs green.
   - Files: src/ui/cameraView.ts(+test).
   - A `hint(text, kind)` input on the camera view handle that goes through its own `createCoachSpeech()` policy (shared cooldown, never cuts a count, dropped during rest / Practice / paused), so head hints and camera hints never talk over each other. No visual change mid-set.
   - Done when: unit tests: an outside hint inside the camera cooldown is dropped, outside it is spoken once, never during a count; existing cameraView tests green.
