@@ -4025,6 +4025,12 @@ export function mountApp(root: HTMLElement): void {
         setEnter('settings');
         openReminders();
         return;
+      // M14: Settings → Apple Watch / AirPods / clip recorder land in tasks 24–25; Settings until then.
+      case 'settings/watch':
+      case 'settings/airpods':
+      case 'settings/headclip':
+        goTab('settings');
+        return;
       default: {
         const unhandled: never = route;
         throw new Error(`Unhandled route: ${String(unhandled)}`);

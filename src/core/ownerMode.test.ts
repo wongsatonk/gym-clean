@@ -79,6 +79,7 @@ describe('isVisible', () => {
       'tourTodos',
       'evalScreen',
       'copyReport',
+      'headClip',
     ];
     expect([...OWNER_SURFACES].sort()).toEqual([...all].sort());
   });

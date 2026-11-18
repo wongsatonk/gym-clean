@@ -21,6 +21,9 @@ const ROUTES: Record<AppRoute, true> = {
   'settings/about': true,
   'settings/licenses': true,
   'settings/selfcheck': true,
+  'settings/watch': true,
+  'settings/airpods': true,
+  'settings/headclip': true,
   intake: true,
   todos: true,
 };
