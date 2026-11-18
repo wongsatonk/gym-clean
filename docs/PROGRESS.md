@@ -1254,7 +1254,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Read stored states only, never prompt (M13 rule). Watch: "Not used" (no paired watch or switch never on) / "Watch app not installed" / "Ready" / "Health access off: heart rate is off". AirPods: "Not used" / "Not connected" / "Motion access off" / "Ready". "Not used" counts as ready, so a phone without a watch (his wife's) still reads all ready. PWA: "iPhone app only" like the other native rows.
   - Done when: tests per state with fakes; the all-ready summary is unchanged on a phone with neither; 390×844 screenshot.
   - Deps: 3, 12, 18a.
-- [ ] 22. [ui-engineer] Head-motion clip recorder (owner mode).
+- [x] 22. [ui-engineer] Head-motion clip recorder (owner mode). **Done 2026-11-18:** src/ui/screens/headClip.ts (`headClipScreen(props, {onBack, onSave, onSpeak})`, frames in memory only, 3-min cap, review + save via share sheet) + headClipFile.ts (clip JSON v1 `source:'airpods'`, filename rule, `measureRateHz`); 46 tests; 8 screenshots m14-headclip*. Wiring (task 25): needs head-rule exercises with a `fixture` folder name; keep the phone awake on this screen.
   - Files: src/ui/headmotion/recorder.ts(+test).
   - Pick exercise + label + reps/drifts typed, Start / Stop (frames in memory), preview line (duration, frames), **Save file** → share sheet / download with the guide's filename; Discard. Nothing written to IndexedDB.
   - Done when: render + unit tests (filename, JSON shape = `HeadFrame[]` + meta, nothing persisted); screenshot.
