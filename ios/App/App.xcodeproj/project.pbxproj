@@ -24,6 +24,8 @@
 		C2B22E000000000000000004 /* GymSpeechEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B22E000000000000000013 /* GymSpeechEngine.swift */; };
 		D3C33E000000000000000002 /* GymBrainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3C33E000000000000000012 /* GymBrainPlugin.swift */; };
 		D3C33E000000000000000003 /* GymBrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = D3C33E000000000000000023 /* GymBrainCore */; };
+		E4D44E000000000000000002 /* GymHeadMotionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D44E000000000000000012 /* GymHeadMotionPlugin.swift */; };
+		E4D44E000000000000000003 /* GymHeadMotionCore in Frameworks */ = {isa = PBXBuildFile; productRef = E4D44E000000000000000023 /* GymHeadMotionCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -45,6 +47,7 @@
 		C2B22E000000000000000012 /* GymSpeechPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymSpeechPlugin.swift; sourceTree = "<group>"; };
 		C2B22E000000000000000013 /* GymSpeechEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymSpeechEngine.swift; sourceTree = "<group>"; };
 		D3C33E000000000000000012 /* GymBrainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymBrainPlugin.swift; sourceTree = "<group>"; };
+		E4D44E000000000000000012 /* GymHeadMotionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymHeadMotionPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -56,6 +59,7 @@
 				B1A11E000000000000000003 /* GymHealthCore in Frameworks */,
 				C2B22E000000000000000003 /* GymSpeechCore in Frameworks */,
 				D3C33E000000000000000003 /* GymBrainCore in Frameworks */,
+				E4D44E000000000000000003 /* GymHeadMotionCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -105,6 +109,7 @@
 				B1A11E000000000000000014 /* GymHealth */,
 				C2B22E000000000000000014 /* GymSpeech */,
 				D3C33E000000000000000014 /* GymBrain */,
+				E4D44E000000000000000014 /* GymHeadMotion */,
 			);
 			path = Plugins;
 			sourceTree = "<group>";
@@ -134,6 +139,14 @@
 			path = GymBrain;
 			sourceTree = "<group>";
 		};
+		E4D44E000000000000000014 /* GymHeadMotion */ = {
+			isa = PBXGroup;
+			children = (
+				E4D44E000000000000000012 /* GymHeadMotionPlugin.swift */,
+			);
+			path = GymHeadMotion;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -155,6 +168,7 @@
 				B1A11E000000000000000023 /* GymHealthCore */,
 				C2B22E000000000000000023 /* GymSpeechCore */,
 				D3C33E000000000000000023 /* GymBrainCore */,
+				E4D44E000000000000000023 /* GymHeadMotionCore */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -190,6 +204,7 @@
 				B1A11E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHealth/GymHealthCore" */,
 				C2B22E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymSpeech/GymSpeechCore" */,
 				D3C33E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymBrain/GymBrainCore" */,
+				E4D44E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHeadMotion/GymHeadMotionCore" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -228,6 +243,7 @@
 				C2B22E000000000000000002 /* GymSpeechPlugin.swift in Sources */,
 				C2B22E000000000000000004 /* GymSpeechEngine.swift in Sources */,
 				D3C33E000000000000000002 /* GymBrainPlugin.swift in Sources */,
+				E4D44E000000000000000002 /* GymHeadMotionPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -447,6 +463,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = App/Plugins/GymBrain/GymBrainCore;
 		};
+		E4D44E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHeadMotion/GymHeadMotionCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = App/Plugins/GymHeadMotion/GymHeadMotionCore;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -469,6 +489,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = D3C33E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymBrain/GymBrainCore" */;
 			productName = GymBrainCore;
+		};
+		E4D44E000000000000000023 /* GymHeadMotionCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E4D44E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHeadMotion/GymHeadMotionCore" */;
+			productName = GymHeadMotionCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

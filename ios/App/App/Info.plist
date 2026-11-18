@@ -32,6 +32,8 @@
 	<string>Reads sleep, heart rate, workouts and weight so the coach can suggest a lighter day. Stays on this phone.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Lets you talk to the coach. Audio stays on this phone.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Uses your AirPods' head movement to remind you to keep your head still and to count some reps. Stays on this phone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turns what you say to the coach into text on this phone.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -365,6 +365,21 @@ cd ios/App/App/Plugins/GymBrain/GymBrainCore
 xcodebuild -scheme GymBrainCore -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
+Head-motion plugin unit tests (M14: sample → frame mapping, clock mapping, batching to JavaScript,
+permission / availability / error mapping, stream states incl. disconnect and denied; made-up
+samples, no AirPods needed):
+
+```
+cd ios/App/App/Plugins/GymHeadMotion/GymHeadMotionCore
+xcodebuild -scheme GymHeadMotionCore -destination 'platform=iOS Simulator,name=iPhone 17' test
+# or on the Mac itself: swift test
+```
+
+The simulator has no AirPods to pair, so head-motion frames are only ever seen on the iPhone; on
+the simulator the app takes the "no AirPods / unsupported" path.
+The synthetic head-motion clips are regenerated with `node fixtures/headmotion/gen-synthetic.mjs`
+(format: `fixtures/headmotion/README.md`).
+
 The brain's tools are generated: after `src/core/trainer/tools.contract.json` changes, run
 `node scripts/gen-trainer-tools.mjs` (`npm run check` fails while the Swift file is stale).
 
