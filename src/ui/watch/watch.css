@@ -1,0 +1,92 @@
+/* M14 task 20 (ui-engineer): the watch strip on Rest and the camera rest panel
+   (src/ui/watch/hrLine.ts). Placement lives with each renderer (rest.css, handsfree.css).
+   Text ≥ 20px; the reading is secondary to the rest clock (32px, not a main number); the chip
+   says its state in words, the dot only repeats it. No motion. */
+
+.watch-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 8px;
+  min-width: 0;
+}
+
+.watch-strip[hidden],
+.watch-strip [hidden] {
+  display: none;
+}
+
+.hr-now {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.hr-heart {
+  align-self: center;
+  flex: none;
+  width: var(--ic-sm);
+  height: var(--ic-sm);
+  color: var(--text);
+}
+
+.hr-bpm {
+  font-size: var(--fs-head);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.watch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text);
+  border: var(--line-w) solid var(--line);
+  border-radius: var(--r-pill);
+}
+
+.watch-chip-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--success);
+}
+
+/* Offline: the words change ("Watch offline"); amber and a hollow dot only repeat them. */
+.watch-chip[data-watch-chip='offline'] {
+  color: var(--warn);
+}
+
+.watch-chip[data-watch-chip='offline'] .watch-chip-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--warn);
+}
+
+.hr-ready {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: var(--fs-cue);
+  font-weight: 700;
+  text-align: center;
+  color: var(--text);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  border-radius: var(--r-btn);
+}
+
+.hr-ready:empty {
+  display: none;
+}

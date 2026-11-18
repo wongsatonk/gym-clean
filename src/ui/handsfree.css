@@ -227,6 +227,11 @@
   min-width: 0;
 }
 
+/* M14 task 20: the watch strip (src/ui/watch/watch.css) under the next-set line, centred. */
+.cam-rest-card .watch-strip {
+  justify-content: center;
+}
+
 .cam-rest-slot[hidden] {
   display: none;
 }

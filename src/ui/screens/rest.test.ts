@@ -599,3 +599,83 @@ describe('Rest "Next" card: 2D at once, 3D fades in over it (M13)', () => {
     expect(css).toMatch(/\.rest \.sticky-bottom \{[^}]*position: sticky;/);
   });
 });
+
+describe('restScreen: heart rate + ready line + watch chip (M14 task 20)', () => {
+  const READY = 'Heart rate back down. Ready when you are.';
+  const strip = (el: FakeEl) => attr(el, 'data-watch-strip');
+  const shown = (e: FakeEl) => !e.hasAttribute('hidden');
+
+  it('absent (no watch): the strip is hidden and the screen order is unchanged', () => {
+    const { el } = render();
+    expect(shown(strip(el))).toBe(false);
+    const order = el.children
+      .map((c) =>
+        c.hasAttribute('data-rest-timer')
+          ? 'timer'
+          : c.hasAttribute('data-rest-extend')
+            ? 'extend'
+            : c.classes.includes('rest-card')
+              ? 'next'
+              : '',
+      )
+      .filter(Boolean);
+    expect(order).toEqual(['timer', 'extend', 'next']);
+  });
+
+  it('present: "Heart rate 128 bpm", the ready line and the "Watch" chip, under +30 s, before the Fix', () => {
+    const fix = new FakeEl('section');
+    fix.setAttribute('data-lsc', 'panel');
+    const { el } = render({
+      hrLine: { bpm: 128, recovery: READY },
+      watch: 'connected',
+      fixEl: fix as unknown as HTMLElement,
+    });
+    const s = strip(el);
+    expect(shown(s)).toBe(true);
+    expect(attr(s, 'data-hr-now').textContent).toBe('Heart rate128bpm');
+    expect(attr(s, 'data-hr-ready').textContent).toBe(READY);
+    expect(attr(s, 'data-watch-chip').textContent).toBe('Watch');
+    const i = (pred: (c: FakeEl) => boolean) => el.children.findIndex(pred);
+    const iExtend = i((c) => c.hasAttribute('data-rest-extend'));
+    const iStrip = i((c) => c === s);
+    const iFix = i((c) => c === fix);
+    expect(iStrip).toBe(iExtend + 1);
+    expect(iFix).toBe(iStrip + 1);
+  });
+
+  it('offline: "Watch offline" in words; no reading → no heart-rate row', () => {
+    const { el } = render({ watch: 'offline' });
+    const s = strip(el);
+    expect(shown(s)).toBe(true);
+    expect(attr(s, 'data-watch-chip').textContent).toBe('Watch offline');
+    expect(attr(s, 'data-watch-chip').getAttribute('data-watch-chip')).toBe('offline');
+    expect(shown(attr(s, 'data-hr-now'))).toBe(false);
+  });
+
+  it('setWatch() updates in place (no re-render): a new reading, then the ready line, then off', () => {
+    const { el, view } = render({ watch: 'connected' });
+    const s = strip(el);
+    view.setWatch({ hrLine: { bpm: 141 } });
+    expect(attr(s, 'data-hr-bpm').textContent).toBe('141');
+    expect(attr(s, 'data-hr-ready').textContent).toBe('');
+    view.setWatch({ hrLine: { bpm: 109, recovery: READY } });
+    expect(attr(s, 'data-hr-bpm').textContent).toBe('109');
+    expect(attr(s, 'data-hr-ready').textContent).toBe(READY);
+    expect(attr(s, 'data-watch-chip').textContent).toBe('Watch');
+    view.setWatch({ hrLine: null, watch: null });
+    expect(shown(s)).toBe(false);
+    // The timer still ticks as before.
+    view.update(-12_000, 120_000);
+    expect(attr(el, 'data-rest-clock').textContent).toBe('+0:12');
+  });
+
+  it('nothing in the strip is a button (no new tap target mid-rest)', () => {
+    const { el } = render({ hrLine: { bpm: 120, recovery: READY }, watch: 'connected' });
+    expect(strip(el).byTag('button')).toEqual([]);
+  });
+
+  it('rest.css: the strip sits centred and wraps instead of overflowing at 390 px', () => {
+    const css = readFileSync(join(__dirname, 'rest.css'), 'utf8');
+    expect(css).toMatch(/\.rest \.watch-strip \{[^}]*align-self: stretch;/);
+  });
+});
