@@ -3,7 +3,8 @@
 // timed from each frame's own `t` (the AirPods rate is not documented), never by frame counts.
 //
 // The AirPods' reference frame has an arbitrary yaw, so angles are always relative to the set's
-// own start: the median attitude of its first second (REFERENCE_WINDOW_MS). The relative turn is
+// own start: the median attitude of its first second (REFERENCE_WINDOW_MS); after a gap or a
+// rebase, of the next second. The vertical bias comes from the set's first second only. The relative turn is
 // read in the reference head frame (conj(ref) · q), so "pitch" stays the nod axis even face down
 // in a plank and a chin drop past 90° never flips the Euler angles.
 import type { HeadFrame } from '../types';
@@ -17,6 +18,18 @@ export const REFERENCE_WINDOW_MS = 1000;
  * Core Motion may restart its reference frame when the AirPods come back.
  */
 export const GAP_MS = 750;
+
+/**
+ * A shorter hole (an AirPods blip, a few dropped frames) stays in the segment, but a step longer
+ * than HOLE_MIN_MS and HOLE_FACTOR × the usual step (median of the last HOLE_HISTORY steps) can't
+ * be bridged: the sample after it is flagged `hole` and integrals restart there. Both bounds, so
+ * a single dropped frame is never a hole (at 25 Hz with jitter: ~80-100 ms; at 12 Hz: 167 ms).
+ */
+export const HOLE_MIN_MS = 100;
+export const HOLE_FACTOR = 3;
+export const HOLE_HISTORY = 25;
+/** Steps seen before any can be a hole (the usual step is unknown until then, e.g. at 8 Hz). */
+export const HOLE_MIN_STEPS = 3;
 
 /**
  * Sign of the upward acceleration: up = VERTICAL_SIGN · (acc · grav). The README's convention
@@ -39,8 +52,13 @@ export type HeadSample = HeadAngles & {
   t: number;
   /** Time since the previous sample of the same segment (ms); 0 on a segment's first sample. */
   dtMs: number;
-  /** Upward head acceleration (m/s²) minus the reference window's median. */
+  /** Upward head acceleration (m/s²) minus the set's first reference window median. */
   up: number;
+  /**
+   * The step before this sample is a hole (see HOLE_MIN_MS): too long to integrate across, too
+   * short for a gap. Angles are still good; speed and height built from `up` are not.
+   */
+  hole: boolean;
   /** Increases after every gap (and rebase): consumers reset their state when it changes. */
   segment: number;
 };
@@ -119,34 +137,58 @@ export type AttitudeTracker = {
    * once, then one sample per frame. A frame whose `t` doesn't move forward is dropped.
    */
   push(frame: HeadFrame): HeadSample[];
-  /** Take a fresh reference from the next REFERENCE_WINDOW_MS of frames (new segment). */
+  /** Take a fresh attitude reference from the next REFERENCE_WINDOW_MS of frames (new segment). */
   rebase(): void;
   /** A reference is set (samples flow). */
   readonly ready: boolean;
 };
 
-export type AttitudeOptions = { windowMs?: number; gapMs?: number };
+export type AttitudeOptions = {
+  windowMs?: number;
+  gapMs?: number;
+  holeMinMs?: number;
+  holeFactor?: number;
+};
 
 export function createAttitudeTracker(opts: AttitudeOptions = {}): AttitudeTracker {
   const windowMs = opts.windowMs ?? REFERENCE_WINDOW_MS;
   const gapMs = opts.gapMs ?? GAP_MS;
+  const holeMinMs = opts.holeMinMs ?? HOLE_MIN_MS;
+  const holeFactor = opts.holeFactor ?? HOLE_FACTOR;
 
   let segment = 0;
   let lastT = -Infinity;
   let buffer: HeadFrame[] = [];
-  let ref: { q: Quat; upBias: number } | null = null;
+  let ref: Quat | null = null;
+  /**
+   * Vertical bias from the set's first reference window only: after a gap or a rebase the head is
+   * often moving through the new window, and its median acceleration is no bias.
+   */
+  let upBias: number | null = null;
   let prevSampleT: number | null = null;
   let pendingRebase = false;
+  /** The last HOLE_HISTORY regular steps (ms), across segments: the rate doesn't change. */
+  const steps: number[] = [];
+
+  function isHole(dtMs: number): boolean {
+    if (dtMs <= holeMinMs || steps.length < HOLE_MIN_STEPS) return false;
+    return dtMs > holeFactor * median(steps);
+  }
 
   function sample(f: HeadFrame): HeadSample {
-    const r = ref as { q: Quat; upBias: number };
     const dtMs = prevSampleT === null ? 0 : f.t - prevSampleT;
     prevSampleT = f.t;
+    const hole = dtMs > 0 && isHole(dtMs);
+    if (dtMs > 0 && !hole) {
+      steps.push(dtMs);
+      if (steps.length > HOLE_HISTORY) steps.shift();
+    }
     return {
-      ...relativeAngles(r.q, f.q),
+      ...relativeAngles(ref as Quat, f.q),
       t: f.t,
       dtMs,
-      up: upAccel(f) - r.upBias,
+      up: upAccel(f) - (upBias ?? 0),
+      hole,
       segment,
     };
   }
@@ -172,7 +214,8 @@ export function createAttitudeTracker(opts: AttitudeOptions = {}): AttitudeTrack
       const first = buffer[0] as HeadFrame;
       if (f.t - first.t < windowMs) return [];
       const window = buffer.filter((b) => b.t - first.t < windowMs);
-      ref = { q: medianQuat(window.map((b) => b.q)), upBias: median(window.map(upAccel)) };
+      ref = medianQuat(window.map((b) => b.q));
+      upBias ??= median(window.map(upAccel));
       const out = buffer.map(sample);
       buffer = [];
       return out;

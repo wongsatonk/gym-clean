@@ -3931,6 +3931,21 @@ Scope: the six `tracking: "pose"` exercises in `program.json` (Dumbbell_Bicep_Cu
 - 2026-11-17: **M14 task 1 findings (Apple facts, ios-engineer, paper only; Xcode 27.2, iOS/watchOS 27.2 SDKs).** Free Personal Team **should** work on paper (HealthKit + Background modes allowed on watchOS for the free membership); task 2 proves it on his devices.
   - **Task 2 results (2026-11-18 night, his devices; scratch app `com.wongsaton.watchspike`):**
     - **AirPods Pro 2 (iPhone 17 Pro, iOS 27.3):** `isDeviceMotionAvailable` true; Motion permission prompt on first start, allowed; sensor reported "right bud". **Measured rate 50 Hz** (steady 50.0, 5 s window min 33.4 / max 50.4–52.2 while worn). **Music playing from another app: updates keep coming at 50 Hz** (app in the foreground). One bud out → "disconnected" and 0 Hz; back in → "connected", 50 Hz again within seconds. Leaving and returning to the app logs a disconnect + connect pair at the moment it becomes active (the bridge must treat that as a blip, not end the set). Updates while the app is in the background were not tested (Gym Clean keeps the screen on in the foreground during a set). → fixtures: switch the main synthetic set from the 25 Hz placeholder to **50 Hz** (task 4 generator `--rate 50`; the 25 Hz clips can stay as the second-rate check).
+    - **Follow-up built 2026-11-18 (core + ios + ui + main):**
+      - **Fixtures:**
+        - Main synthetic set is 50 Hz. The second-rate check is 25 Hz with jitter.
+        - New `shrug/reconnect-50hz` (400 ms hole at a top hold) and `shrug/reconnect-moving-50hz` (350 ms hole mid-rise).
+      - **AirPods holes in the counter:**
+        - A frame step > `HOLE_MIN_MS` 100 ms and > `HOLE_FACTOR` 3× the median of the last 25 steps is a **hole**, flagged only after 3 steps, so it works down to 8 Hz.
+        - Holes used to be integrated as one long step and cost 1–3 later reps. Holes ≥ `GAP_MS` lost up to half the set, because the vertical bias was re-taken while the head was moving.
+        - Now the vertical bias comes from the set's first second and is kept across gaps.
+        - After a hole the counter holds samples until a quiet moment at a top/bottom (`anchorMs` 150, within `anchorWithinMs` 3000), anchors the speed to the last quiet reading of the same kind, and replays them. A second hole or a timeout integrates across the hole instead; held samples are never dropped.
+        - `drift.ts` doesn't count hole time.
+      - **Consequences:**
+        - Head-counted reps can arrive **late (up to ~3 s, `anchorWithinMs`, when reps never pause)** and **several at once** (`HeadCount.newReps`). headHost speaks each count word.
+        - Set done first flushes held reps (`headHost.flushCount()` → SET_COUNTED before SET_DONE).
+        - The counter assumes Core Motion's vertical bias survives a reconnect. Not verified on the device yet (Checkpoint L).
+      - **Known limit (reviewer PASS round 2):** a single hole over-counts by +1 on the half-rep clips at about 2–3% of positions (calf) and ≤ 1.6% (shrug; HEAD was worse in both directions); clean clips 0/0. Also, the half-reps calf-raise clip with a hole every 1–1.5 s over-counts by 1–2 (HEAD was 3 under). Full and half climbs overlap once holes are bridged; the real fix is a retune of the vertical signal, left for the real clips (tasks 28–29).
     - **Watch (Series 9, watchOS 27.2): not tested.** Xcode 27.2 never listed the physical watch (see Blockers), so the free-team watch install, Health sheet, denied-write start, wrist-down HR, haptics and Discard checks are all still open. The scratch project signs for device (2 App IDs used this week; profiles list only the two iPhones).
   - **Free-team limits:** 10 App IDs / 7 days, 3 devices, **3 apps per device**, profiles expire after 7 days (watch app expires with the iPhone app; reinstall both from Xcode). Not documented whether the watch counts as a device or the watch app as its own app slot (a 2020 forum report says it can hit "maximum number of apps"). Task 2: delete the scratch apps afterwards; never reuse Gym Clean's bundle id for the scratch app.
   - **Plan changes (planner, before M14 builds):**

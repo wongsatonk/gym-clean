@@ -3,6 +3,8 @@ import type { HeadFrame } from '../types';
 import {
   GAP_MS,
   G_MS2,
+  HOLE_FACTOR,
+  HOLE_MIN_MS,
   REFERENCE_WINDOW_MS,
   VERTICAL_SIGN,
   createAttitudeTracker,
@@ -186,6 +188,55 @@ describe('createAttitudeTracker', () => {
   it('keeps one segment over short gaps (a dropped frame or two)', () => {
     const frames = framesFrom({}, { rateHz: 25, seconds: 3, skip: (s) => s > 1.5 && s < 1.7 });
     expect(new Set(headSamples(frames).map((s) => s.segment)).size).toBe(1);
+  });
+
+  it('flags a step too long to bridge as a hole (short of a gap), at any rate', () => {
+    // 50 Hz, frames missing for 200 ms at 2 s: one hole, on the frame after it.
+    const holed = headSamples(
+      framesFrom({}, { rateHz: 50, seconds: 4, skip: (s) => s >= 2 && s < 2.2 }),
+    );
+    expect(holed.filter((s) => s.hole).map((s) => s.t)).toEqual([2200]);
+    expect(new Set(holed.map((s) => s.segment)).size).toBe(1);
+    // The bound: HOLE_MIN_MS, or HOLE_FACTOR × the usual step at a slower rate.
+    const at = (rateHz: number, holeMs: number) =>
+      headSamples(
+        framesFrom({}, { rateHz, seconds: 4, skip: (s) => s > 2 && s < 2 + holeMs / 1000 }),
+      ).some((s) => s.hole);
+    expect(at(50, HOLE_MIN_MS - 20)).toBe(false);
+    expect(at(50, HOLE_MIN_MS + 20)).toBe(true);
+    expect(at(25, HOLE_FACTOR * 40 - 50)).toBe(false);
+    expect(at(25, HOLE_FACTOR * 40 + 10)).toBe(true);
+    expect(at(12, 100)).toBe(false);
+    expect(at(8, 600)).toBe(true);
+    // Plain rates and single dropped frames are no holes (8 Hz: steps over HOLE_MIN_MS).
+    for (const rateHz of [8, 12, 25, 50, 100]) {
+      expect(at(rateHz, 0), `${rateHz} Hz`).toBe(false);
+      expect(at(rateHz, 1000 / rateHz), `${rateHz} Hz, one frame dropped`).toBe(false);
+    }
+    // Nor the jittered clips' ~2% dropped frames.
+    for (const clip of loadClips().filter((c) => c.rel.includes('jitter'))) {
+      expect(
+        headSamples(clip.frames).filter((s) => s.hole),
+        clip.rel,
+      ).toEqual([]);
+    }
+  });
+
+  it("keeps the vertical bias of the set's first second across a gap and a rebase", () => {
+    // A bias of 0.01 g while still; after the gap the head moves (here: a steady 0.03 g) through
+    // the new reference second, which must not be read as the bias.
+    const tr = createAttitudeTracker();
+    const out: HeadSample[] = [];
+    const frames = framesFrom({}, { rateHz: 25, seconds: 6 }).filter(
+      (f) => f.t < 2000 || f.t > 2000 + GAP_MS + 100,
+    );
+    for (const f of frames) {
+      if (f.t === 4600) tr.rebase();
+      const acc: [number, number, number] = [0, 0, f.t < 2000 ? -0.01 : -0.03];
+      out.push(...tr.push({ ...f, acc }));
+    }
+    expect(new Set(out.map((s) => s.segment)).size).toBe(3);
+    for (const s of out) close(s.up, s.t < 2000 ? 0 : 0.02 * G_MS2, 1e-9);
   });
 
   it('rebase() takes a fresh reference from the next second', () => {

@@ -2,8 +2,9 @@
 // streaming: HeadSamples (attitude.ts, angles relative to the set's first second) in, HeadEvents
 // out. `still`: yaw or roll beyond the rule's limit for holdMs → 'drift'. `neck`: pitch beyond
 // the rule's band for holdMs → 'neck'. One event per excursion; it re-arms once the head is back
-// inside the limit by REARM_DEG. A gap (new segment) resets the timers without an event. All
-// times come from sample `t`, never frame counts. When to speak is hints.ts' job (task 10).
+// inside the limit by REARM_DEG. A gap (new segment) resets the timers without an event; over a
+// hole (attitude.ts HOLE_MIN_MS) the timers go on, but the unseen time counts toward neither a
+// hold nor the tracked time. All times come from sample `t`, never frame counts. When to speak is hints.ts' job (task 10).
 import type { HeadEvent, HeadFrame, HeadRule } from '../types';
 import { createAttitudeTracker, type HeadSample } from './attitude';
 
@@ -85,14 +86,18 @@ export function createDriftDetector(rule: HeadRule, use: DriftUse = {}): DriftDe
           p.since = null;
           continue;
         }
+        // Over a hole only the time seen counts toward the hold: move its start by the hole.
+        if (p.since !== null && s.hole) p.since += s.dtMs;
         p.since ??= s.t;
         if (p.armed && s.t - p.since >= p.holdMs) {
           events.push({ type: p.type, t: s.t });
           p.armed = false;
         }
       }
-      trackedMs += s.dtMs;
-      if (inside) insideMs += s.dtMs;
+      if (!s.hole) {
+        trackedMs += s.dtMs;
+        if (inside) insideMs += s.dtMs;
+      }
       return events;
     },
     stats() {

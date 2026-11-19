@@ -28,7 +28,7 @@ import type { HeadFrame, SetLog } from '../types';
 import { createAttitudeTracker } from './attitude';
 import { HEAD_HINT_COPY, type HeadHintKind } from './copy';
 import { createDriftDetector, stillPct } from './drift';
-import { createHeadCounter, type HeadCounter } from './headCounter';
+import { createHeadCounter, type HeadCountEvent, type HeadCounter } from './headCounter';
 
 export type { HeadHintKind } from './copy';
 
@@ -41,8 +41,12 @@ export type HeadUse = { still: boolean; neck: boolean; count: boolean };
 /** A head hint to deliver now. */
 export type HeadSay = { text: string; kind: HeadHintKind };
 
-/** Head-counted reps changed (counter 'head'): feed SET_COUNTED; `rep`: a new full rep (speak it). */
-export type HeadCount = { reps: number; partials: number; rep: boolean };
+/**
+ * Head-counted reps changed (counter 'head'): feed SET_COUNTED. `newReps`: full reps counted by
+ * this call, usually 0 or 1; after an AirPods hole, reps held until a quiet moment can arrive
+ * together (speak each: reps − newReps + 1 … reps). `rep`: newReps > 0.
+ */
+export type HeadCount = { reps: number; partials: number; rep: boolean; newReps: number };
 
 /** What one call produced. With both, speak the count word first, then deliver the hint. */
 export type HeadStep = { count?: HeadCount; say?: HeadSay };
@@ -80,8 +84,11 @@ export type HeadSet = {
   setCounter(counter: HeadCounterSource): void;
   /** Take a fresh reference from the next second of frames (in position, e.g. a plank). */
   rebase(): void;
-  /** The set is over (or paused / left): nothing more is said or counted. */
-  end(now: number): void;
+  /**
+   * The set is over (or paused / left): nothing more is said or counted after this. Returns the
+   * reps still held after an AirPods hole (counter 'head'), now counted: feed SET_COUNTED.
+   */
+  end(now: number): HeadStep;
   /** SetLog.head, or undefined when nothing was measured (AirPods out, nothing in use). */
   summary(): HeadSummary | undefined;
   readonly counted: number;
@@ -150,11 +157,18 @@ export function createHeadSet(opts: HeadSetOptions): HeadSet {
 
   const counting = () => source === 'head' && counter !== null;
 
+  /** The counter's events as a HeadCount (with `before` reps already counted in this call). */
+  function countOf(events: readonly HeadCountEvent[], before: number): HeadCount | undefined {
+    if (events.length === 0 || !counter) return undefined;
+    const newReps = before + events.filter((e) => e.type === 'rep').length;
+    return { reps: counter.reps, partials: counter.partials, rep: newReps > 0, newReps };
+  }
+
   return {
     push(frame) {
       if (closed || frame.t < startT) return {};
       const step: HeadStep = {};
-      let repCounted = false;
+      let newReps = 0;
       for (const s of tracker.push(frame)) {
         for (const ev of detector.push(s)) {
           if (ev.type !== 'drift' && ev.type !== 'neck') continue;
@@ -164,14 +178,15 @@ export function createHeadSet(opts: HeadSetOptions): HeadSet {
         }
         if (!counting() || counter === null) continue;
         headCounted = true;
-        for (const ev of counter.push(s)) {
-          if (ev.type === 'rep') repCounted = true;
-          step.count = { reps: counter.reps, partials: counter.partials, rep: repCounted };
+        const count = countOf(counter.push(s), newReps);
+        if (count) {
+          newReps = count.newReps;
+          step.count = count;
         }
       }
       let say: HeadSay | undefined;
       if (counting()) {
-        if (repCounted) say = release(frame.t);
+        if (newReps > 0) say = release(frame.t);
       } else if (source === null) {
         const held = KINDS.some((k) => state[k] === 'pending');
         if (held && offered === null && frame.t - lastOfferT >= NO_COUNT_RETRY_MS) {
@@ -235,9 +250,16 @@ export function createHeadSet(opts: HeadSetOptions): HeadSet {
     },
 
     end() {
+      if (closed) return {};
+      const step: HeadStep = {};
+      if (counting() && counter) {
+        const count = countOf(counter.flush(), 0);
+        if (count) step.count = count;
+      }
       closed = true;
       offered = null;
       for (const k of KINDS) if (state[k] !== 'done') state[k] = 'idle';
+      return step;
     },
 
     summary() {

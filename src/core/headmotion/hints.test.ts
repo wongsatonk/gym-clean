@@ -6,6 +6,7 @@ import { HEAD_HINT_COPY } from './copy';
 import {
   createHeadSet,
   setHead,
+  type HeadCount,
   type HeadCounterSource,
   type HeadHintResult,
   type HeadSay,
@@ -364,15 +365,66 @@ describe('createHeadSet: head-counted reps', () => {
 
   it('reports counts from push() for SET_COUNTED, with `rep` on a new full rep', () => {
     const set = createHeadSet({ rule: CALF, use: ALL, counter: 'head', now: 0 });
-    const counts: { reps: number; partials: number; rep: boolean }[] = [];
+    const counts: HeadCount[] = [];
     for (const f of calf) {
       const c = set.push(f).count;
       if (c) counts.push(c);
     }
     expect(counts.map((c) => c.reps)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(counts.every((c) => c.rep && c.partials === 0)).toBe(true);
+    expect(counts.every((c) => c.rep && c.newReps === 1 && c.partials === 0)).toBe(true);
     expect(set.counted).toBe(6);
     expect(set.summary()).toEqual({ counted: 6 });
+  });
+
+  it('after a hole, reps can arrive together: newReps says how many to speak', () => {
+    // Raises with no pause at all and a hole in the first: no quiet moment to fix the speed, so
+    // the held reps are counted together later.
+    const frames = framesFrom(
+      {
+        up: (s) =>
+          0.07 *
+          Array.from({ length: 8 }, (_, i) => pulse(s, 2 + i * 1.0, 0.5, 0, 0.5)).reduce(
+            (a, b) => a + b,
+            0,
+          ),
+      },
+      { rateHz: 50, seconds: 12, skip: (s) => s >= 2.2 && s < 2.5 },
+    );
+    const set = createHeadSet({ rule: CALF, use: ALL, counter: 'head', now: 0 });
+    const counts: HeadCount[] = [];
+    for (const f of frames) {
+      const c = set.push(f).count;
+      if (c) counts.push(c);
+    }
+    expect(counts.some((c) => c.newReps >= 2)).toBe(true);
+    let total = 0;
+    for (const c of counts) {
+      total += c.newReps;
+      expect(c.reps).toBe(total);
+      expect(c.rep).toBe(c.newReps > 0);
+    }
+    expect(total).toBe(set.counted);
+    expect(set.counted).toBeGreaterThanOrEqual(6);
+  });
+
+  it('end() counts the reps still held after a hole in the last rep, and returns them', () => {
+    // 3 raises; a hole in the last top hold; Set done as the head comes down.
+    const up = (s: number) =>
+      0.07 *
+      Array.from({ length: 3 }, (_, i) => pulse(s, 2 + i * 2.3, 0.7, 0.4, 0.8)).reduce(
+        (a, b) => a + b,
+        0,
+      );
+    const frames = framesFrom({ up }, { rateHz: 50, seconds: 8.6 }).filter(
+      (f) => f.t < 7350 || f.t >= 7650,
+    );
+    const set = createHeadSet({ rule: CALF, use: ALL, counter: 'head', now: 0 });
+    for (const f of frames) set.push(f);
+    expect(set.counted).toBe(2);
+    expect(set.end(8600)).toEqual({ count: { reps: 3, partials: 0, rep: true, newReps: 1 } });
+    expect(set.counted).toBe(3);
+    expect(set.summary()).toEqual({ counted: 3 });
+    expect(set.end(8700)).toEqual({});
   });
 
   it('counts nothing when the Count reps switch is off, or the camera counts', () => {
@@ -592,7 +644,7 @@ describe('fixture clips: per-set numbers and hint timing', () => {
     },
   );
 
-  it('the same clip at 25 Hz and 50 Hz jittered gives the same numbers', () => {
+  it('the same clip at 50 Hz and 25 Hz jittered gives the same numbers', () => {
     for (const folder of ['curl', 'calf-raise']) {
       const pairs = byFolder(folder).filter(
         (c) => c.drifts === 0 && !c.rel.includes('dropout') && c.partials === 0,
@@ -611,7 +663,10 @@ describe('fixture clips: per-set numbers and hint timing', () => {
       expect(results[0]?.said, folder).toEqual([]);
       expect(results[1]?.said, folder).toEqual([]);
     }
+    // The hint lands on the same rep in both; the jittered clip's times are a few ms off, so
+    // compare within one 25 Hz frame (whichever file sorts first).
     const looks = byFolder('curl').filter((c) => c.drifts > 0);
+    expect(looks.length).toBe(2);
     const said = looks.map((c) =>
       setHead(c.frames, {
         rule: STILL,
@@ -620,6 +675,9 @@ describe('fixture clips: per-set numbers and hint timing', () => {
         repTimes: truthReps(c),
       }).said.map((s) => s.t - must(c.frames[0]).t),
     );
-    expect(said[0]).toEqual(said[1]?.map((t) => Math.round(t / 100) * 100));
+    const [a = [], b = []] = said;
+    expect(a.length).toBeGreaterThan(0);
+    expect(a.length).toBe(b.length);
+    a.forEach((t, i) => expect(Math.abs(t - must(b[i])), `hint ${i}`).toBeLessThanOrEqual(40));
   });
 });

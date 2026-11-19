@@ -33,15 +33,11 @@ export type HeadHostDeps = {
   /** True while the camera view counts this set. */
   cameraOn: () => boolean;
   /** The camera view's hint input (25a), or null when no camera view is open. */
-  cameraHint: (
-    text: string,
-    kind: HeadSay['kind'],
-    onSpoken: () => void,
-  ) => HeadHintResult | null;
+  cameraHint: (text: string, kind: HeadSay['kind'], onSpoken: () => void) => HeadHintResult | null;
   /** Head-counted reps (SET_COUNTED). */
   count: (reps: number, partials: number) => void;
-  /** The count word for a head-counted rep (camera off). */
-  speakCount: (reps: number) => void;
+  /** The count word for a head-counted rep (camera off). `queue`: after the word before it (late reps). */
+  speakCount: (reps: number, queue?: boolean) => void;
   /** A hint on the voice queue (kind 'hint'). */
   speakHint: (text: string) => void;
   logError: (err: unknown) => void;
@@ -51,6 +47,8 @@ export type HeadHost = {
   start(): Promise<void>;
   /** After every session change: a set starts / ends. */
   sessionChanged(prev: SessionState | null, s: SessionState | null): void;
+  /** Just before Set done: reps still held after an AirPods hole (null when none). */
+  flushCount(): { reps: number; partials: number } | null;
   /** The camera counted a rep (its count word has just started). */
   cameraRep(): void;
   /** The camera opened or closed mid-set. */
@@ -75,7 +73,8 @@ export function createHeadHost(d: HeadHostDeps): HeadHost {
     const cur = set;
     if (!cur || !step.say) return;
     const say = step.say;
-    const r = d.cameraHint(say.text, say.kind, () => cur.head.hintSpoken(say.kind, d.now())) ?? 'none';
+    const r =
+      d.cameraHint(say.text, say.kind, () => cur.head.hintSpoken(say.kind, d.now())) ?? 'none';
     const v = cur.head.hintResult(r, d.now());
     if (v) d.speakHint(v.text);
   }
@@ -85,9 +84,14 @@ export function createHeadHost(d: HeadHostDeps): HeadHost {
     if (!cur) return;
     const step = cur.head.push(f);
     if (step.count) {
-      d.count(step.count.reps, step.count.partials);
-      if (step.count.rep && !d.cameraOn()) d.speakCount(step.count.reps);
-      if (step.count.rep) firstRep(cur);
+      const { reps, partials, newReps } = step.count;
+      d.count(reps, partials);
+      // After an AirPods hole several late reps can land at once: speak each count word.
+      const first = reps - newReps + 1;
+      for (let n = first; n <= reps; n++) {
+        if (!d.cameraOn()) d.speakCount(n, n > first);
+        firstRep(cur);
+      }
     }
     deliver(step);
   }
@@ -117,6 +121,17 @@ export function createHeadHost(d: HeadHostDeps): HeadHost {
     void motion.start().catch(d.logError);
   }
 
+  /**
+   * Set done: reps the counter still held (an AirPods hole in the last rep) are counted before
+   * the set is saved. Ends the head set early; endSet's own end() is then a no-op.
+   */
+  function flushCount(): { reps: number; partials: number } | null {
+    const cur = set;
+    if (!cur) return null;
+    const c = cur.head.end(d.now()).count;
+    return c ? { reps: c.reps, partials: c.partials } : null;
+  }
+
   function endSet(): void {
     const cur = set;
     if (!cur) return;
@@ -137,6 +152,8 @@ export function createHeadHost(d: HeadHostDeps): HeadHost {
       motion = await d.loadHeadMotion().catch(() => null);
       motion?.onFrame(onFrame);
     },
+    flushCount,
+
     sessionChanged(prev, s) {
       const was = running(prev);
       const is = running(s);
@@ -160,7 +177,10 @@ export function createHeadHost(d: HeadHostDeps): HeadHost {
       const cur = set;
       if (!cur) return;
       cur.head.setCounter(
-        repCounterFor(cur.exerciseId, { cameraOn: d.cameraOn(), headCount: headUses(settings).count }),
+        repCounterFor(cur.exerciseId, {
+          cameraOn: d.cameraOn(),
+          headCount: headUses(settings).count,
+        }),
       );
     },
     saveLog(log) {

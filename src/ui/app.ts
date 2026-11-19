@@ -3117,8 +3117,8 @@ export function mountApp(root: HTMLElement): void {
     cameraHint: (text, kind, onSpoken) =>
       camera && cameraExerciseId !== null ? camera.hint(text, kind, onSpoken) : null,
     count: (reps, partials) => dispatch({ type: 'SET_COUNTED', reps, partials }),
-    speakCount: (reps) => {
-      if (spokenCount) voice.speak(String(reps), { kind: 'count', cancel: true });
+    speakCount: (reps, queue = false) => {
+      if (spokenCount) voice.speak(String(reps), { kind: 'count', cancel: !queue });
     },
     speakHint: (text) => voice.speak(text, { kind: 'hint' }),
     logError: (err) => logDbError(err),
@@ -5810,7 +5810,12 @@ export function mountApp(root: HTMLElement): void {
   function dispatch(e: SessionEvent): void {
     if (view.screen !== 'session') return;
     const prev = view.s;
-    const s = next(prev, e);
+    // M14: an AirPods hole in the last rep leaves reps held in the head counter; count them first.
+    const held =
+      e.type === 'SET_DONE' && prev.phase === 'exercise' && !prev.paused
+        ? headHost.flushCount()
+        : null;
+    const s = next(held ? next(prev, { type: 'SET_COUNTED', ...held }) : prev, e);
     if (s === prev) return;
     view = { screen: 'session', s, sheet: null };
 

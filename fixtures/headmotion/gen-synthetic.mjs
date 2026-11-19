@@ -2,14 +2,14 @@
 //
 //   node fixtures/headmotion/gen-synthetic.mjs                 write fixtures/headmotion/synthetic/**
 //   node fixtures/headmotion/gen-synthetic.mjs --check         exit 1 if the files on disk differ
-//   node fixtures/headmotion/gen-synthetic.mjs --rate 30 --rate2 50
+//   node fixtures/headmotion/gen-synthetic.mjs --rate 50 --rate2 25
 //
 // The format is in fixtures/headmotion/README.md. Everything is computed from a fixed seed with
 // plain arithmetic, so a run gives byte-identical files (the --check mode and
-// src/native/headMotion.fixtures.test.ts prove it). The AirPods update rate is not documented:
-// the main set uses --rate (default 25 Hz, a placeholder until M14 task 2 measures it) and three
-// clips are repeated at --rate2 with jittered timestamps and dropped frames, on an epoch-like
-// clock, so the core never leans on a fixed rate or on t starting at 0.
+// src/native/headMotion.fixtures.test.ts prove it). The main set uses --rate (default 50 Hz, the
+// rate measured on AirPods Pro 2 in M14 task 2, 2026-11-18) and three clips are repeated at
+// --rate2 (default 25 Hz) with jittered timestamps and dropped frames, on an epoch-like clock, so
+// the core never leans on a fixed rate or on t starting at 0.
 //
 // No eslint node globals here (fixtures/** lints as browser code): node APIs come from imports.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -19,8 +19,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const FORMAT = 'gym-clean.headmotion';
 export const FORMAT_VERSION = 1;
-export const DEFAULT_RATE_HZ = 25;
-export const DEFAULT_RATE2_HZ = 50;
+export const DEFAULT_RATE_HZ = 50;
+export const DEFAULT_RATE2_HZ = 25;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SYNTHETIC_DIR = join(HERE, 'synthetic');
@@ -233,6 +233,14 @@ const calfRaise = (halfAt) =>
 const shrug = (halfAt) =>
   riseClip({ height: 0.045, rise: 0.6, top: 0.6, fall: 0.7, bottom: 0.3, halfAt });
 
+/**
+ * The reconnect blips in the shrug clips (s), both in rep 7 (2 s lead + 6 reps × 2.2 s = 15.2;
+ * up to 15.8, hold to 16.4). `shrug/reconnect-*`: 400 ms inside the top hold.
+ * `shrug/reconnect-moving-*`: 350 ms halfway up, while the head moves.
+ */
+const BLIP = { start: 15.9, end: 16.3 };
+const BLIP_MOVING = { start: 15.325, end: 15.675 };
+
 /** Every clip, at the main rate and (three of them) again at the second rate. */
 export function clipSpecs({ rate = DEFAULT_RATE_HZ, rate2 = DEFAULT_RATE2_HZ } = {}) {
   const main = [
@@ -253,6 +261,29 @@ export function clipSpecs({ rate = DEFAULT_RATE_HZ, rate2 = DEFAULT_RATE2_HZ } =
     { folder: 'calf-raise', exerciseId: 'Standing_Dumbbell_Calf_Raise', label: 'half-reps', seed: 32, make: () => calfRaise([4, 9]) },
     { folder: 'shrug', exerciseId: 'Dumbbell_Shrug', label: 'clean', seed: 41, make: () => shrug([]) },
     { folder: 'shrug', exerciseId: 'Dumbbell_Shrug', label: 'half-reps', seed: 42, make: () => shrug([5, 10]) },
+    {
+      folder: 'shrug',
+      exerciseId: 'Dumbbell_Shrug',
+      label: 'reconnect',
+      seed: 43,
+      make: () => shrug([]),
+      // M14 task 2: the AirPods report "disconnected" then "connected" again within moments (a
+      // bud out and back, or the app becoming active): a 400 ms hole mid-set, shorter than the
+      // core's gap (attitude.ts GAP_MS), so the set carries on and every rep counts. This one
+      // sits in a hold, where the head is still.
+      gaps: [[BLIP.start, BLIP.end]],
+    },
+    {
+      folder: 'shrug',
+      exerciseId: 'Dumbbell_Shrug',
+      label: 'reconnect-moving',
+      seed: 44,
+      make: () => shrug([]),
+      // The same blip while the head moves: 350 ms halfway up rep 7. The counter treats a step
+      // longer than 100 ms and more than 3× the median step as a hole and bridges it, so the
+      // set carries on and at most the rep the hole lands in is lost (truth: all 12).
+      gaps: [[BLIP_MOVING.start, BLIP_MOVING.end]],
+    },
   ].map((c) => ({ ...c, rateHz: rate, jitter: false }));
   const again = ['curl/still', 'curl/side-looks', 'calf-raise/clean'].map((key) => {
     const c = main.find((m) => `${m.folder}/${m.label}` === key);

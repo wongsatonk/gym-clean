@@ -126,11 +126,11 @@ describe('measureRateHz', () => {
   });
 
   it('measures the synthetic clips at their own rates', () => {
-    expect(measureRateHz(fixtureFrames('curl/still-25hz__reps-10__drifts-0.json'))).toBe(25);
-    expect(measureRateHz(fixtureFrames('curl/dropout-25hz__reps-10__drifts-0.json'))).toBe(25);
-    const jitter = measureRateHz(fixtureFrames('curl/still-50hz-jitter__reps-10__drifts-0.json'));
-    expect(jitter).toBeGreaterThan(47);
-    expect(jitter).toBeLessThan(51);
+    expect(measureRateHz(fixtureFrames('curl/still-50hz__reps-10__drifts-0.json'))).toBe(50);
+    expect(measureRateHz(fixtureFrames('curl/dropout-50hz__reps-10__drifts-0.json'))).toBe(50);
+    const jitter = measureRateHz(fixtureFrames('curl/still-25hz-jitter__reps-10__drifts-0.json'));
+    expect(jitter).toBeGreaterThan(23.5);
+    expect(jitter).toBeLessThan(25.5);
   });
 });
 

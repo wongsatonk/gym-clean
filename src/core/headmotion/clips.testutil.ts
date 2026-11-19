@@ -28,7 +28,7 @@ export type ClipMeta = {
 };
 
 export type Clip = {
-  /** Path under fixtures/headmotion, e.g. `synthetic/curl/still-25hz__reps-10__drifts-0.json`. */
+  /** Path under fixtures/headmotion, e.g. `synthetic/curl/still-50hz__reps-10__drifts-0.json`. */
   rel: string;
   folder: string;
   /** Counts from the file name (what the core must match). */

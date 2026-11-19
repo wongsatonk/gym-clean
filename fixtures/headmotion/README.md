@@ -22,8 +22,8 @@ data, no names, device ids or dates. That is why clips may be committed (SPEC M1
 <label>__reps-<n>__drifts-<m>[__partials-<k>].json
 ```
 
-- `label`: what the clip shows, then the rate for synthetic clips: `still-25hz`,
-  `side-looks-50hz-jitter`. Real clips: `clean-01`, `mistakes-01` (SPEC M14 recording guide).
+- `label`: what the clip shows, then the rate for synthetic clips: `still-50hz`,
+  `side-looks-25hz-jitter`. Real clips: `clean-01`, `mistakes-01` (SPEC M14 recording guide).
 - `reps-<n>`: full reps done (what a counter must count exactly).
 - `drifts-<m>`: moments the exercise's head rule must fire for: side looks / head tilts for a
   `still` rule, chin drops / chin lifts for a `neck` rule. A clean clip is `drifts-0`.
@@ -41,14 +41,14 @@ Example (SPEC): `fixtures/headmotion/shrug/clean-01__reps-12__drifts-0.json`.
     "source": "synthetic",            // or "airpods" for a real recording
     "exercise": "calf-raise",          // folder name
     "exerciseId": "Standing_Dumbbell_Calf_Raise",
-    "label": "half-reps-25hz",
+    "label": "half-reps-50hz",
     "reps": 12, "drifts": 0, "partials": 2,   // same numbers as the file name
-    "rateHz": 25,                      // nominal rate (synthetic) or measured average (real)
+    "rateHz": 50,                      // nominal rate (synthetic) or measured average (real)
     // synthetic only: "jitter", "seed" and the ground truth, all t in the clip's own ms clock
     "truth": {
       "reps": [{ "t": 4000, "full": true }],              // end of each rep (back down)
       "events": [{ "type": "drift", "start": 7800, "end": 9800 }],  // "drift" | "neck"
-      "gaps": [{ "start": 12000, "end": 15500 }]          // no frames (AirPods out)
+      "gaps": [{ "start": 12000, "end": 15500 }]          // no frames (AirPods out / reconnecting)
     }
   },
   "frames": [                          // HeadFrame[] (src/core/types.ts), oldest first
@@ -100,23 +100,38 @@ differs (the same files every run: fixed seeds, plain arithmetic). `src/native/h
 (in `npm run check`) checks every clip is valid and matches its file name, and that the
 synthetic ones are exactly what the generator makes.
 
-The AirPods update rate is **not documented** (Decision "M14 task 1 findings"). The main set is
-generated at **25 Hz, a placeholder**; three clips are repeated at a second rate (50 Hz) with
-jittered timestamps (±30% of a period), about 2% dropped frames and an epoch-like clock. When
-task 2 measures the real rate, regenerate with `--rate <Hz>` (and `--rate2` if useful); the
-generator deletes the clips of the old rate.
+Apple doesn't document the AirPods update rate. M14 task 2 measured it on AirPods Pro 2
+(iPhone 17 Pro, iOS 27.3, 2026-11-18): **a steady 50 Hz** (5 s windows 33.4 to 52.2 Hz), also
+while another app plays music (Decision "M14 task 1 findings" → "Task 2 results"). The main set
+is generated at **50 Hz** (`--rate`, default 50). Three clips are repeated at a second rate,
+**25 Hz** (`--rate2`, default 25), with jittered timestamps (±30% of a period), about 2% dropped
+frames and an epoch-like clock, so the logic is proven not to lean on one rate. Regenerating at
+other rates deletes the clips of the old ones.
+
+Task 2 also saw the AirPods report "disconnected" and then "connected" again within moments (a
+bud out and back in; the app becoming active again). `shrug/reconnect-50hz` models that as a
+400 ms hole with no frames in the middle of the set (listed in `truth.gaps`, shorter than the
+core's gap of 750 ms): the set carries on and all 12 reps count, before and after the hole.
+`shrug/reconnect-moving-50hz` has the same blip while the head moves: 350 ms halfway up rep 7.
+The counter treats a step longer than 100 ms and more than 3× the median step as a hole and
+bridges it, so the set carries on and at most the rep the hole lands in is lost; the truth
+still says 12 reps (the hole is in `truth.gaps`).
 
 | Clip | Shows | Expect |
 |---|---|---|
 | `curl/still-*` | 10 curls, head still (±3° wander, sensor noise) | 0 still events |
 | `curl/side-looks-*` | 10 curls, 3 looks to the side (35°, held 1.3 s) | 3 still events |
-| `curl/dropout-25hz` | still curls, AirPods out for 3.5 s mid-set | 0 events, no reps from the gap |
-| `push-up/clean-25hz` | 10 push-ups, face down, head moves 25 cm | 0 neck events |
-| `push-up/chin-drops-25hz` | 10 push-ups, 2 chin drops (30° further down, 1.2 s) | 2 neck events |
+| `curl/dropout-50hz` | still curls, AirPods out for 3.5 s mid-set | 0 events, no reps from the gap |
+| `push-up/clean-50hz` | 10 push-ups, face down, head moves 25 cm | 0 neck events |
+| `push-up/chin-drops-50hz` | 10 push-ups, 2 chin drops (30° further down, 1.2 s) | 2 neck events |
 | `calf-raise/clean-*` | 12 calf raises, head rises 7 cm | 12 reps |
-| `calf-raise/half-reps-25hz` | 12 full + 2 half (45% height) raises | 12 reps |
-| `shrug/clean-25hz` | 12 shrugs, head rises 4.5 cm | 12 reps |
-| `shrug/half-reps-25hz` | 12 full + 2 half shrugs | 12 reps |
+| `calf-raise/half-reps-50hz` | 12 full + 2 half (45% height) raises | 12 reps |
+| `shrug/clean-50hz` | 12 shrugs, head rises 4.5 cm | 12 reps |
+| `shrug/half-reps-50hz` | 12 full + 2 half shrugs | 12 reps |
+| `shrug/reconnect-50hz` | 12 shrugs, no frames for 400 ms in rep 7's top hold | 12 reps, set carries on |
+| `shrug/reconnect-moving-50hz` | 12 shrugs, no frames for 350 ms halfway up rep 7 | 11 or 12 reps (at most rep 7 lost), set carries on |
+
+`*` = both rates: `-50hz` and `-25hz-jitter` (`curl/still`, `curl/side-looks`, `calf-raise/clean`).
 
 Every clip starts with 2 s of the starting position (the core's reference window is the first
 second) and ends with 1.5 s still.

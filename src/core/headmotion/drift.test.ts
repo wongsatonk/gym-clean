@@ -18,7 +18,17 @@ function samples(
     const segment = segmentOf(s);
     const t = s * 1000;
     const dtMs = prev && prev.segment === segment ? t - prev.t : 0;
-    const x: HeadSample = { yaw: 0, pitch: 0, roll: 0, up: 0, ...angles(s), t, dtMs, segment };
+    const x: HeadSample = {
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      up: 0,
+      ...angles(s),
+      t,
+      dtMs,
+      hole: false,
+      segment,
+    };
     out.push(x);
     prev = x;
   }
@@ -111,7 +121,26 @@ describe('still rule (yaw / roll beyond the limit for holdMs)', () => {
     expect(ev).toHaveLength(1);
     expect(must(ev[0]).t).toBeCloseTo(4600, 6);
   });
+
+  it('counts only seen time toward the hold over a hole (a blip shorter than a gap)', () => {
+    // Look from 2 s; no frames from 2.4 s to 2.8 s (a hole, same segment): 400 ms seen before
+    // it, so the hold is reached 600 ms after it, not at 3 s.
+    const list = withHole(
+      samples(25, 6, (s) => ({ yaw: s >= 2 ? 30 : 0 })),
+      2400,
+      2800,
+    );
+    const ev = run(STILL, list).events;
+    expect(ev).toEqual([{ type: 'drift', t: 3400 }]);
+  });
 });
+
+/** The samples without those strictly between `from` and `to` (ms); the one at `to` is a hole. */
+function withHole(list: HeadSample[], from: number, to: number): HeadSample[] {
+  return list
+    .filter((x) => x.t <= from || x.t >= to)
+    .map((x) => (x.t === to ? { ...x, dtMs: to - from, hole: true } : x));
+}
 
 describe('neck rule (pitch beyond the band for holdMs)', () => {
   it('fires for a chin drop and a chin lift', () => {
@@ -162,6 +191,18 @@ describe('switches and per-set numbers', () => {
       (s) => (s >= 2 ? 1 : 0),
     );
     expect(run(STILL, gapped).stats.trackedMs).toBeCloseTo(3960, 6);
+  });
+
+  it('does not count the time across a hole', () => {
+    // Inside until 2 s, then beyond; frames missing from 2.4 s to 2.8 s.
+    const holed = withHole(
+      samples(25, 4, (s) => ({ yaw: s >= 2 ? 30 : 0 })),
+      2400,
+      2800,
+    );
+    const stats = run(STILL, holed).stats;
+    expect(stats.trackedMs).toBeCloseTo(3600, 6);
+    expect(stats.insideMs).toBeCloseTo(1960, 6);
   });
 
   it('a rule with neither part never fires and tracks nothing', () => {
