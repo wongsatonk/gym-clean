@@ -1874,7 +1874,7 @@ type ClaudeUnavailableReason = 'off' | 'notNative' | 'noKey' | 'offline' | 'capR
     preview, Settings → About.
   - Existing e2e stays green (helpers mark the tour seen by default).
   - No 🧍 checkpoint of its own: the to-dos are his open checkpoints; his first pasted report is handled with
-    `/feedback`.
+    `/gym-feedback`.
 - **Slice 1b (trainer kit items 1–5, 7–12):**
   - Unit tests, written first (made-up data):
     - (1) effort stored on the set; the M5b recommendation changes with Easy / Good / Hard and is unchanged
@@ -2680,7 +2680,7 @@ Recovery rule (data, `src/core/watch/hrRules.ts`, tuned at Checkpoint L): after 
   double-counts it); taps made with the watch out of reach arrive once the phone is back (queued
   `transferUserInfo` path, device only); head hints fire
   when he looks around and stay quiet when still; calf raise / shrug counts; head-motion clips recorded per the
-  guide. He reports through the "Wrist and ears" to-do or `/feedback`.
+  guide. He reports through the "Wrist and ears" to-do or `/gym-feedback`.
 
 ### M15 — Best-rep clips (approved 2026-11-17; builds after M14; release 1.19.0 — renumbered 2026-11-18, was 1.17.0)
 Wongsaton (2026-11-17): **"Don't forget about social engineer job, it can record in the app while i'm working out,
@@ -2795,7 +2795,7 @@ type ClipRules = { bufferMs: number; leadInMs: number; tailMs: number; minMs: nu
   1.19.0 with What's New pages.
 - 🧍 **Checkpoint M** (gym): he records a workout with clips on, checks the blur on the people behind him, and
   shares one clip to a private Story or Close Friends. He reports how many clips were kept and whether they
-  were the right reps, through the "Best-rep clips" to-do or `/feedback`.
+  were the right reps, through the "Best-rep clips" to-do or `/gym-feedback`.
 
 > **2026-11-13 drafts (merged 2026-11-17 at his request).** The M8 section below and the older M9 draft after it were written before the M9 section above; where they differ, the M9 section above, M11, M14 and M15 win. M8 is not planned yet.
 

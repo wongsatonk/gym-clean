@@ -523,7 +523,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 22.
 - [ ] 24. [main] merge + ask to push (his call). Install on his iPhone (push-notify him when the phone must be plugged in).
   - Deps: 23.
-- [ ] 25. 🧍 **Checkpoint N (his iPhone, his own Anthropic key):** a few days with Claude on (free questions, at least one proposal from free text, one question in Airplane Mode), the owner eval run once (report into PROGRESS: action + args ≥ 85%, 100% safe, 0 applied without a tap, p50 latency, tokens and cost), and a look at Settings → Claude coach usage. He reports whether it talks like a person, wrong actions, and whether the cost feels fine (the Checkpoint N to-do + Copy report → `/feedback`).
+- [ ] 25. 🧍 **Checkpoint N (his iPhone, his own Anthropic key):** a few days with Claude on (free questions, at least one proposal from free text, one question in Airplane Mode), the owner eval run once (report into PROGRESS: action + args ≥ 85%, 100% safe, 0 applied without a tap, p50 latency, tokens and cost), and a look at Settings → Claude coach usage. He reports whether it talks like a person, wrong actions, and whether the cost feels fine (the Checkpoint N to-do + Copy report → `/gym-feedback`).
   - Deps: 24.
 
 ### M12 — slice 2: Apple on-device brain + mic + reminders + weekly check-in (planned 2026-11-17; release 1.14.0)
@@ -662,7 +662,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 23.
 - [ ] 25. [main] merge + ask to push (his call; with slices 1, 1c, 1b if still unmerged). Install on his iPhone (push-notify him when the phone must be plugged in). **Install done 2026-11-18:** 1.14.0 build 267 (m12-slice2 at 3b69419) installed on his iPhone 17 Pro via devicectl. Merge/push still his call.
   - Deps: 24.
-- [ ] 26. 🧍 **Checkpoint J (his iPhone, Apple Intelligence on):** a few days with the Apple brain and the mic (free questions, at least one proposal from free text, the mic between sets), the dev eval run once (report into PROGRESS: action + args ≥ 85%, 100% safe, 0 applied without a tap, p50 latency), a reminder on, a check-in, plus the slice 1b trainer kit at the gym. He reports wrong answers, wrong actions and how the voice felt (the Checkpoint J to-do + Copy report → `/feedback`).
+- [ ] 26. 🧍 **Checkpoint J (his iPhone, Apple Intelligence on):** a few days with the Apple brain and the mic (free questions, at least one proposal from free text, the mic between sets), the dev eval run once (report into PROGRESS: action + args ≥ 85%, 100% safe, 0 applied without a tap, p50 latency), a reminder on, a check-in, plus the slice 1b trainer kit at the gym. He reports wrong answers, wrong actions and how the voice felt (the Checkpoint J to-do + Copy report → `/gym-feedback`).
   - **First results 2026-11-18 (his iPhone, 1.14.0 build 267):** About shows 1.14.0 ✓. Settings → Coach: **✓ On-device AI** (confirmed by screen capture; he hadn't reached the screen at first). Coach tab: the weekly check-in card fills the thread, so the chat box below is easy to miss (fix: compact check-in card). Mic: "Speech for the mic isn't on this iPhone yet. Type for now." — the SpeechTranscriber English asset isn't installed and the app never offers `installModel()` (bug; fix: a download button). Coach eval directions unclear (it's under Settings → Developer log). Reminders not found (it's below Coach in Settings). Gym (4:26, screen capture): (1) after the keyboard closes the page stays shifted up — Coach title off-screen, content behind the status bar, empty band under the tab bar (iOS WKWebView keyboard offset not restored); (2) a new reply isn't scrolled into view — it's clipped behind the chip row; (3) "Adjust my plan" chip answers with the stall rule ("No stalled lifts right now…") — wrong intent; (4) "Adjust plan to be push for today" → drill-voice talk only: no tool to swap today's workout for another day (postponeSession only moves/postpones). Gym (4:27): Apple brain answered (badge On-device AI) but promised in text — "I'll swap Push B for today's session. Shall I proceed?" — no card; "Yes goahead" → invalid tool call shown as "I couldn't do that. Bad told." Root cause: no action can put another day on today (postpone only makes today rest). Fix in 1.15.0: new `doToday` proposal + tool, instructions forbid text promises, plain copy for invalid calls, "Adjust my plan" chip offers real options. Gym (5:03): Camera test in the iPhone app → "Pose model failed to load: undefined" (camera opened). Likely cause: tasks-vision loads its wasm loader via a `<script crossOrigin=anonymous>`; Capacitor's capacitor:// handler sends no CORS header, so WebKit refuses it and the library rejects with a bare Event. The camera has probably never worked in the iPhone app (Checkpoint G never covered it). Fix in 1.15.0 [pose]. Gym test list sent to his Apple Notes "Gym test — Gym Clean 1.14.0"; he declined a 1.14.1 before the gym, so both fixes go into M13 (1.15.0).
 
 ### M12 — slice 1b: Trainer kit (planned 2026-11-17; release 1.13.0)
@@ -1090,7 +1090,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - 2026-11-17: merged + pushed (his OK). **Her phone waits** (his words: "I will install to her phone when everything prove ready to use") — after M13b's Checkpoint K2 passes.
   - 2026-11-17: verifier FAIL on 2 flaky self-check e2e items → fixed (3b77ccd), self-check spec 25/25 serial + 15/15 CI=1; full run 3 was 265 passed. Installed bb0bd3b (1.15.0 build 305) on his iPhone via `npm run ios:install` (both bundle gates pass); the permission catch-up asked only Microphone (1 of 1) → Allowed; Settings → Self-check **All 8 ready** (docs/screenshots/m13-iphone-selfcheck-all-ready.png). Left: merge to main + push (his call), her phone.
   - Deps: 39.
-- [ ] 41. 🧍 **Checkpoint K:** he and his wife each try a fresh install; she uses it for a few days; he checks the Rest "Next" card on the real phone, looks at the Story pack and posts it himself if he wants. Feedback through the "Published look" to-do (his phone, owner mode on) or `/feedback`.
+- [ ] 41. 🧍 **Checkpoint K:** he and his wife each try a fresh install; she uses it for a few days; he checks the Rest "Next" card on the real phone, looks at the Story pack and posts it himself if he wants. Feedback through the "Published look" to-do (his phone, owner mode on) or `/gym-feedback`.
   - Deps: 40.
 
 **Later, not in M13:** a second anatomy silhouette option ([anatomy-3d-engineer], only if he asks after Checkpoint K).
@@ -1302,7 +1302,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 30.
 - [ ] 32. [main] merge + ask to push (his call). Install on his iPhone + watch with `npm run ios:install` (gate incl. the watch app) + on-phone Self-check all ready (notify him when the phone must be plugged in). Ask before reinstalling on his wife's iPhone (her phone gets the embedded watch app too; harmless without a watch).
   - Deps: 31.
-- [ ] 33. 🧍 **Checkpoint L** (gym, watch + AirPods): per SPEC M14 Accept (incl. the first-workout Health sheet, a Save-off session = no workout but samples in Health, a Save-on session, and taps queued while out of range arriving via `transferUserInfo`); clips per the guide if task 28 hasn't happened. Feedback through the "Wrist and ears" to-do or `/feedback`.
+- [ ] 33. 🧍 **Checkpoint L** (gym, watch + AirPods): per SPEC M14 Accept (incl. the first-workout Health sheet, a Save-off session = no workout but samples in Health, a Save-on session, and taps queued while out of range arriving via `transferUserInfo`); clips per the guide if task 28 hasn't happened. Feedback through the "Wrist and ears" to-do or `/gym-feedback`.
   - Deps: 32.
 
 **Later, not in M14:** starting a workout from the watch, a complication / Smart Stack widget, head-motion use during rest, more head-counted moves (after Checkpoint L data).
@@ -1427,7 +1427,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 23.
 - [ ] 25. [main] merge + ask to push (his call). Install on his iPhone (notify him when the phone must be plugged in).
   - Deps: 24.
-- [ ] 26. 🧍 **Checkpoint M** (gym): per SPEC M15 Accept: a workout with clips on, blur checked on the people behind him, one clip shared to a private Story or Close Friends. Feedback through the "Best-rep clips" to-do or `/feedback`.
+- [ ] 26. 🧍 **Checkpoint M** (gym): per SPEC M15 Accept: a workout with clips on, blur checked on the people behind him, one clip shared to a private Story or Close Friends. Feedback through the "Best-rep clips" to-do or `/gym-feedback`.
   - Deps: 25.
 - [ ] 27. [social-media] Story pack template from clips **he picks** (nothing posted).
   - Output: a Story sequence (order, captions, cover frame, text inside the safe margins) using his clips copied by him into the gitignored `story/clips/`; only the template/captions may be committed, never a clip or a frame of him. Main dispatches the user-level `social-media` agent.
@@ -1456,7 +1456,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
 - **G1 (after 1):** 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 [core-engineer] and 8 ∥ 9 ∥ 10 ∥ 11 [ui-engineer]. (3 also after 2 only for `release` strings; it may use the literal `'1.12.0'`.) **2b** [ui] after 2.
 - **G2:** 12 [main] after 2–11 and 2b.
 - **G3:** 13 [ui] after 12 (and after slice 1 task 17's helper edits) → 14 [ui] after 13.
-- **G4:** 15 reviewer → 16 verifier → 17 main merge + ask to push → 18 (no 🧍 checkpoint of its own; his first pasted report goes through `/feedback`).
+- **G4:** 15 reviewer → 16 verifier → 17 main merge + ask to push → 18 (no 🧍 checkpoint of its own; his first pasted report goes through `/gym-feedback`).
 
 - [x] 1. [main] Shared types (no behaviour change).
   - Files: src/core/types.ts.
@@ -1535,7 +1535,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Deps: 15.
 - [ ] 17. [main] merge + ask to push (slice 1 + 1c together if he agrees, M12-q5; after M11 per slice 1 task 21).
   - Deps: 16.
-- [ ] 18. No 🧍 checkpoint of its own (SPEC): the to-dos are his open checkpoints. When he pastes his first report, main runs `/feedback` with it (planner records answers as Decisions).
+- [ ] 18. No 🧍 checkpoint of its own (SPEC): the to-dos are his open checkpoints. When he pastes his first report, main runs `/gym-feedback` with it (planner records answers as Decisions).
 
 ### M12 — slice 1: Coach tab, chat, focus blocks, Calendar, motion (planned 2026-11-16)
 **Contract:** SPEC "M12 — Coach tab" slice 1 Accept, the approved design `docs/superpowers/specs/2026-11-16-coach-tab-chat-design.md`, and the Decision "M12 plan" (2026-11-16), which wins where it is more specific. **Rule brain only** — no network, no new plugin, no new permission. All logic is **tests first** (Vitest, made-up data only; the repo is public). UI tasks are props in / callbacks out with render tests + 390×844 harness screenshots, tokens only, text ≥ 20px, targets ≥ 56px.
@@ -3414,7 +3414,7 @@ The real push-up replay showed the still stop at 36 s during the sit, so B3 must
   - Evidence into PROGRESS.
   - Deps: A21.
 - [ ] A23. [main] Merge `m4e-redesign`, then **ask Wongsaton before pushing** (push = deploy). Deps: A22.
-- [ ] A24. 🧍 (no SPEC checkpoint; informal) Wongsaton looks at the screenshots and trains with the new look; notes go in via `/feedback`.
+- [ ] A24. 🧍 (no SPEC checkpoint; informal) Wongsaton looks at the screenshots and trains with the new look; notes go in via `/gym-feedback`.
 
 **Parallel waves:**
 - **Wave 1 (alongside the M5c follow-up):**
@@ -3752,7 +3752,7 @@ Round 1 of M5b, ahead of M5 (reps/partials/rest/weight rules only). The exact ru
 - [ ] 8. [reviewer] Review the branch diff against CLAUDE.md (pure core, no medical words, voice-over-screen, 56px/20px, never automatic). Deps: 7.
 - [ ] 9. [verifier] Verify against SPEC M5b round-1 table + the M5b Accept line: `npm run check` (fixture suite still 12/12), `npm run e2e`, `npm run build`, 390×844 screenshots `docs/screenshots/m5b-rest-tip.png`, `m5b-rest-applied.png`, `m5b-summary-coach.png`, `m5b-settings-coach.png`, console clean; evidence into PROGRESS. Deps: 8.
 - [ ] 10. [main] Merge `m5b-coach`, then **ask Wongsaton before pushing** (push = deploy). Deps: 9.
-- [ ] 11. 🧍 (no SPEC checkpoint; informal) Wongsaton tries the coach tips at his next session and sends notes via `/feedback`.
+- [ ] 11. 🧍 (no SPEC checkpoint; informal) Wongsaton tries the coach tips at his next session and sends notes via `/gym-feedback`.
 
 **Parallel waves:** Wave 1: 1 [core ∥A], 2 → 3 [core ∥B], 4 [ui] (from the planned Advice shape). Wave 2: 5 [ui, after 4: shared styles.css]. Then 6 → 7 → 8 → 9 → 10.
 
@@ -4048,7 +4048,7 @@ Scope: the six `tracking: "pose"` exercises in `program.json` (Dumbbell_Bicep_Cu
   - **Decision steps set settings directly:** M12-q1 → `coach.appleCardReasons` (default yes; read by slice 2); M12-q4 → `trainerKit` defaults confirmed, or "change something" + a note that the planner turns into a Decision (settings untouched); Claude → `coach.claudeWanted` only; the key gets its own Settings screen in slice 3 and is never in a to-do, a report, a backup or the dev log. Re-sign → `signing` (`paid` stops the reminder).
   - **Hands-free auto step:** if no reliable stored hands-free marker exists (core-engineer checks the devlog tables), it becomes an ask step ("Did you train a day with hands-free on?"); this Decision gets a line when that's settled.
   - **Report:** plain text, answers + ticks since the last copy, preview first, clipboard (fallback: select-all text box), then marked sent; "Copy all again" when nothing is new. Never Health values, photo data, key-like strings ("[key removed]"), chat message text, food/body numbers. Notes are included as typed. Nothing in the dev log.
-  - **No checkpoint of its own:** his pasted report goes through `/feedback`.
+  - **No checkpoint of its own:** his pasted report goes through `/gym-feedback`.
 
 - 2026-11-17: **M12 slice 1 review calls (main; he can correct at Checkpoint I).** (1) **No fixed rest days ≠ misses:** with `restWeekdays` empty (his setting), each Mon–Sun week has a target = rotation length capped at 6; untrained past days are rest (dim) up to 7 − target, beyond that missed; scores read "X of 6"; the missed-day card fires only for a real miss. Fixed rest weekdays and focus-block weeks keep their own rest days. (2) **Calendar day cells 55.7px wide × 64px tall:** 7 edge-to-edge columns can't reach 56px at 390px without overflow — an accepted exception to the 56px rule, confirm at Checkpoint I. (3) **Ring fills animate `stroke-dashoffset`** (rest ring, set ring, calendar rings): paint-only on small SVGs, zeroed by the one global reduced-motion rule; the motion test whitelist stays limited to `ringFill`. (4) A new focus block overlapping a running one cuts the old block at the new start (keeps its past); the builder's trim never goes below his own plan's sets.
 - 2026-11-16: **Second user: his wife (his words).** "I have a plan to use this app with my wife, so I will share the app to her soon when it's ready." / "Yes, her own phone, same apartment gym. The target of the goal might be different from me, that's why I need coach to be a personal trainer. It will make the app flexible for each user by their goal." Implications to plan in **slice 1b** (with the intake + goal item 3), not slice 1/1c: (1) **goal-driven starting plan**: the intake asks goal (e.g. build muscle / lose fat / get stronger / general fitness), experience, training days and session length, and the app builds a starter plan **deterministically from templates as data** (same rule as focus blocks: the brain only picks params); his current plan stays as his; (2) **nutrition targets follow the goal** (M7 math per sex/goal — check sex-specific BMR and the goal → surplus/deficit mapping); (3) **same gym**: a "Share my gym" file (his gym profile only, no personal data) she can import, or she ticks the kit herself; (4) **nothing hard-coded to him**: goal text, voice default (Calm), Health/WHOOP optional, About credit stays his as the author; (5) her iPhone counts toward his free Apple ID's 3 devices with the 7-day re-sign; the PWA needs nothing. Each phone keeps its own data (no accounts, no sync).
