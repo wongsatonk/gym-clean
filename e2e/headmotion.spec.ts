@@ -426,3 +426,29 @@ test('AirPods start on the first set of the day (Legs A: Goblet Squat, neck rule
   await startDay(page, 'Legs A', 'Goblet Squat');
   await expect.poll(async () => (await headState(page)).streaming, { timeout: 3_000 }).toBe(true);
 });
+
+test.describe('owner mode on', () => {
+  test.use({ owner: 'on' });
+
+  test('Settings → AirPods: "Record head-motion clip" opens the recorder; Back returns to AirPods', async ({
+    page,
+  }) => {
+    await openApp(page, null, { authorization: 'granted' });
+    await page.locator('[data-tab="settings"]').click();
+    await page.locator('[data-airpods-open]').click();
+    const screen = page.locator('main[data-screen="airpods-settings"]');
+    await expect(screen).toBeVisible();
+    await screen.locator('[data-airpods-head-clip]').click();
+    await expect(page.locator('main[data-screen="airpods-settings"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back' }).first().click();
+    await expect(page.locator('main[data-screen="airpods-settings"]')).toBeVisible();
+  });
+});
+
+test('Settings → AirPods: no head-clip button with owner mode off', async ({ page }) => {
+  await openApp(page, null, { authorization: 'granted' });
+  await page.locator('[data-tab="settings"]').click();
+  await page.locator('[data-airpods-open]').click();
+  await expect(page.locator('main[data-screen="airpods-settings"]')).toBeVisible();
+  await expect(page.locator('[data-airpods-head-clip]')).toHaveCount(0);
+});

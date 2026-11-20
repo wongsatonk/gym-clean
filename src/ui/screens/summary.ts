@@ -13,7 +13,9 @@
 // - 'compare': weight was moved and there's a previous same-day session with volume: % pill + bars;
 // - 'first': weight was moved, nothing to compare: the number plus a one-line note;
 // - 'bodyweight': no weight moved today: the card shows total reps instead (and compares reps
-//   when the last same-day session had any). The reps tile is then left out (it'd repeat).
+//   when the last same-day session had any). The reps tile is then left out (it'd repeat). The
+//   "Bodyweight day" note shows only when `bodyweightDay(logs)` (work sets, all at 0 kg), so a
+//   weighted day with only warm-ups or skips doesn't claim it.
 //
 // e2e hooks kept from the old Summary: the "Workout done" heading (the eyebrow inside the h1),
 // `[data-stat="sets"|"volume"|"overruns"] .stat-value`, the volume unit text ("lb") inside
@@ -30,6 +32,7 @@
 // M13d task 40g (styling only): Done is the main round-button pill in the bar's place.
 import { formatDuration } from '../../core/format';
 import { sessionVolume, type NewBest } from '../../core/stats';
+import { isWarmup } from '../../core/warmup';
 import type { FoodSuggestion, SetLog } from '../../core/types';
 import { formatWeight, toUnit, type Unit } from '../../core/units';
 import { proteinLine, type SummaryFuel } from '../fuel/links';
@@ -95,6 +98,16 @@ export type VolumeMode = 'compare' | 'first' | 'bodyweight';
 
 export const totalReps = (logs: readonly Pick<SetLog, 'reps'>[]): number =>
   logs.reduce((n, l) => n + l.reps, 0);
+
+/**
+ * The "Bodyweight day" note's rule: at least one work set (warm-ups don't count) and every work
+ * set at 0 kg. A weighted day where only warm-ups were logged or everything was skipped also
+ * moves no volume, but isn't a bodyweight day.
+ */
+export const bodyweightDay = (logs: readonly Pick<SetLog, 'weightKg' | 'warmup'>[]): boolean => {
+  const work = logs.filter((l) => !isWarmup(l));
+  return work.length > 0 && work.every((l) => l.weightKg <= 0);
+};
 
 export function volumeMode(
   volumeKg: number,
@@ -200,7 +213,9 @@ function volumeCard(p: SummaryProps, volumeKg: number, reps: number): HTMLElemen
       ),
       ...(compare && p.last
         ? vsBlock(vsLastRepsLine(reps, p.last.reps, p.dayName), reps, p.last.reps, String)
-        : [h('p', { class: 'sum-volume-note' }, 'Bodyweight day. Reps are the score.')]),
+        : bodyweightDay(p.logs)
+          ? [h('p', { class: 'sum-volume-note' }, 'Bodyweight day. Reps are the score.')]
+          : []),
     );
   }
   return h(

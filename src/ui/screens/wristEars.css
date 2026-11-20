@@ -53,6 +53,13 @@
   gap: 14px;
 }
 
+/* Owner tools under the AirPods switches: "Record head-motion clip", set apart by a rule. */
+.we-tools {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: var(--line-w) solid var(--line);
+}
+
 .we-row {
   display: flex;
   flex-direction: column;

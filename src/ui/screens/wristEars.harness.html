@@ -6,7 +6,8 @@
      status (watch) = reachable | notReachable | notInstalled | noWatch
      access (watch) = notAsked | granted | denied
      avail (airpods) = available | noAirPods | unsupported
-     auth (airpods) = granted | denied | prompt; on=1 turns AirPods on.
+     auth (airpods) = granted | denied | prompt; on=1 turns AirPods on; headclip=1 passes
+     onHeadClip (owner mode: the "Record head-motion clip" row).
      Taps update the screen like main would (window.harnessLog lists the callbacks). -->
 <html lang="en">
   <head>
@@ -83,6 +84,7 @@
                     show();
                   }, 400);
                 },
+                ...(q.get('headclip') === '1' ? { onHeadClip: () => log('headClip') } : {}),
               },
             ),
           );

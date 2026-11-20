@@ -3231,12 +3231,16 @@ export function mountApp(root: HTMLElement): void {
             })
             .catch(logDbError);
         },
+        // Owner tool, iPhone app only (the screen hides it on the web and on the why page).
+        onHeadClip: isVisible('headClip', ownerOn())
+          ? () => void openHeadClip('airpods')
+          : undefined,
       },
     );
   }
 
   /** Owner tool: record AirPods head-motion clips for tuning (frames in memory, share-sheet out). */
-  async function openHeadClip(): Promise<void> {
+  async function openHeadClip(from?: 'airpods'): Promise<void> {
     if (!isVisible('headClip', ownerOn())) {
       goTab('settings');
       return;
@@ -3265,7 +3269,7 @@ export function mountApp(root: HTMLElement): void {
         },
       },
       {
-        onBack: backToSettings,
+        onBack: from === 'airpods' ? () => void openAirPodsSettings() : backToSettings,
         onSave: (name, text) =>
           saveFile(new Blob([text], { type: 'application/json' }), name, 'Head clip'),
         onSpeak: (t) => voice.speak(t, { kind: 'cue' }),

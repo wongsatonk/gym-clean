@@ -249,7 +249,7 @@ export const TODO_TOPICS: readonly TodoTopic[] = [
       {
         id: 'head-clips',
         title: 'Record head clips: one clean and one with mistakes per exercise',
-        why: 'Owner tools, Record head-motion clip. Save each file to the Mac with AirDrop.',
+        why: 'Settings, AirPods, Record head-motion clip. Save each file to the Mac with AirDrop.',
         tryIt: 'settings/headclip',
         kind: 'ask',
         note: 'optional',

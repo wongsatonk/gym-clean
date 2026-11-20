@@ -9,6 +9,7 @@ import { HEAD_MOTION_SETTINGS_DEFAULT } from '../../data/wristEars';
 import {
   AIRPODS_DENIED,
   AIRPODS_DENIED_HOW,
+  AIRPODS_HEAD_CLIP,
   AIRPODS_STATUS_COPY,
   AIRPODS_SWITCH_COPY,
   airpodsSettingsCopy,
@@ -33,8 +34,8 @@ const MEDICAL = /\b(injur\w*|pain|diagnos\w*|posture problem|spine|vertebra\w*|s
 const OFF: HeadMotionSettings = { ...HEAD_MOTION_SETTINGS_DEFAULT };
 const ON: HeadMotionSettings = { ...HEAD_MOTION_SETTINGS_DEFAULT, on: true };
 
-function render(over: Partial<AirPodsSettingsProps> = {}) {
-  const calls = { back: 0, allow: 0, changes: [] as HeadMotionSettings[] };
+function render(over: Partial<AirPodsSettingsProps> = {}, headClip = false) {
+  const calls = { back: 0, allow: 0, headClip: 0, changes: [] as HeadMotionSettings[] };
   const el = asFake(
     airpodsSettingsScreen(
       {
@@ -48,6 +49,7 @@ function render(over: Partial<AirPodsSettingsProps> = {}) {
         onBack: () => calls.back++,
         onChange: (s) => calls.changes.push(s),
         onAllowMotion: () => calls.allow++,
+        ...(headClip ? { onHeadClip: () => calls.headClip++ } : {}),
       },
     ),
   );
@@ -217,6 +219,53 @@ describe('airpodsSettingsScreen', () => {
     expect(calls.changes).toEqual([ON]);
     expect(calls.allow).toBe(0);
     expect(all(render({ authorization: 'granted' }).el, 'data-airpods-denied')).toHaveLength(0);
+  });
+});
+
+describe('airpodsSettingsScreen: Record head-motion clip (owner tools)', () => {
+  it('absent without the callback (owner mode off, or main leaves it out)', () => {
+    for (const settings of [OFF, ON]) {
+      const { el } = render({ settings });
+      expect(all(el, 'data-airpods-head-clip')).toHaveLength(0);
+      expect(el.textContent).not.toContain(AIRPODS_HEAD_CLIP);
+    }
+  });
+
+  it('present with the callback: one round row button, named for what it opens', () => {
+    const { el } = render({}, true);
+    const btn = one(el, 'data-airpods-head-clip');
+    expect(btn.tag).toBe('button');
+    expect(btn.getAttribute('aria-label') ?? btn.textContent).toContain(AIRPODS_HEAD_CLIP);
+    expect(AIRPODS_HEAD_CLIP).toBe('Record head-motion clip');
+  });
+
+  it('tapping it calls onHeadClip, nothing else', () => {
+    const { el, calls } = render({ settings: ON }, true);
+    one(el, 'data-airpods-head-clip').click();
+    expect(calls.headClip).toBe(1);
+    expect(calls).toMatchObject({ back: 0, allow: 0, changes: [] });
+  });
+
+  it('shown whether AirPods are on, off, missing or unsupported (the recorder says which)', () => {
+    for (const over of [
+      { settings: OFF },
+      { settings: ON },
+      { availability: 'noAirPods' as const },
+      { availability: 'unsupported' as const },
+      { authorization: 'denied' as const },
+    ]) {
+      expect(all(render(over, true).el, 'data-airpods-head-clip'), JSON.stringify(over)).toHaveLength(1);
+    }
+  });
+
+  it('PWA: never, even with the callback (the recorder needs the iPhone app)', () => {
+    expect(all(render({ native: false }, true).el, 'data-airpods-head-clip')).toHaveLength(0);
+  });
+
+  it('not on the why page', () => {
+    const { el } = render({ authorization: 'prompt' }, true);
+    one(el, 'data-setting', 'airpods-on').click();
+    expect(all(el, 'data-airpods-head-clip')).toHaveLength(0);
   });
 });
 

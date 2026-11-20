@@ -16,7 +16,10 @@
 //
 // PWA (no native bridge): only the line "Apple Watch and AirPods work in the iPhone app."
 //
-// e2e hooks: `main[data-screen="airpods-settings"]`, `[data-airpods-pwa]`,
+// Owner tools: with `onHeadClip` passed (owner mode on, iPhone app) a "Record head-motion clip" row
+// button under the switches opens the head-clip recorder. Without it there is no row.
+//
+// e2e hooks: `main[data-screen="airpods-settings"]`, `[data-airpods-pwa]`, `[data-airpods-head-clip]`,
 // `[data-airpods-status=<available|noAirPods|unsupported>]`, `[data-airpods-denied]`,
 // `[data-setting="airpods-on"|"airpods-still"|"airpods-neck"|"airpods-count"]` (role="switch",
 // aria-checked), plus the why page's hooks (./airpodsWhy.ts).
@@ -28,7 +31,7 @@ import { h } from '../dom';
 import { icon, type IconName } from '../icons';
 import { moodClass } from '../tokens';
 import { airpodsWhyPage } from './airpodsWhy';
-import { switchRow } from './settings';
+import { settingsRowButton, switchRow } from './settings';
 import './wristEars.css';
 
 /** `HeadMotion.availability()` on the iPhone app ('notNative' is `native: false`). */
@@ -55,6 +58,12 @@ export type AirPodsSettingsActions = {
    * `on: true` if granted and render again with the answer.
    */
   onAllowMotion: () => void;
+  /**
+   * Owner tools only: "Record head-motion clip" opens the head-clip recorder (route
+   * `settings/headclip`). Main passes it only when `isVisible('headClip', ownerOn())`; omitted →
+   * no row. Never on the PWA line or the why page.
+   */
+  onHeadClip?: (() => void) | undefined;
 };
 
 export const AIRPODS_TITLE = 'AirPods';
@@ -71,6 +80,8 @@ const STATUS_ICON: Record<AirPodsAvailability, IconName> = {
   noAirPods: 'help',
   unsupported: 'close',
 };
+
+export const AIRPODS_HEAD_CLIP = 'Record head-motion clip';
 
 export const AIRPODS_DENIED = `Motion access is off for ${APP_NAME}, so head movement can't be read.`;
 export const AIRPODS_DENIED_HOW = `To allow it: iPhone Settings > Privacy & Security > Motion & Fitness > ${APP_NAME}.`;
@@ -109,6 +120,7 @@ const USES: readonly UseKey[] = ['still', 'neck', 'count'];
 export function airpodsSettingsCopy(): string[] {
   return [
     AIRPODS_TITLE,
+    AIRPODS_HEAD_CLIP,
     AIRPODS_DENIED,
     AIRPODS_DENIED_HOW,
     ...Object.values(AIRPODS_STATUS_COPY),
@@ -165,6 +177,16 @@ export function airpodsSettingsScreen(
   const s = props.settings;
   const neverAsked = props.authorization === 'prompt' || props.authorization === null;
 
+  // Owner tools: the head-clip recorder's way in (built once, re-shown with the switches).
+  const onHeadClip = actions.onHeadClip;
+  const headClip = onHeadClip
+    ? h(
+        'div',
+        { class: 'we-tools' },
+        settingsRowButton('play', AIRPODS_HEAD_CLIP, 'data-airpods-head-clip', onHeadClip),
+      )
+    : null;
+
   // The "Use AirPods" switch of the last switches render (focus returns to it from the why page).
   let master: HTMLElement | null = null;
 
@@ -216,6 +238,7 @@ export function airpodsSettingsScreen(
               ? USES.map((k) => row(k, s[k], (next) => actions.onChange({ ...s, [k]: next })).li)
               : []),
           ),
+      headClip,
     );
     if (props.availability !== 'unsupported') master = on.sw;
   };

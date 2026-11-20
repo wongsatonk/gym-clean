@@ -311,6 +311,9 @@ describe('TODO_TOPICS', () => {
       expect(text('head-clips')).toMatch(/Record head/);
       expect(text('head-clips')).toMatch(/clean/i);
       expect(text('head-clips')).toMatch(/mistakes/i);
+      // The way there names a real button: Settings → AirPods → "Record head-motion clip".
+      expect(text('head-clips')).toMatch(/Settings, AirPods, Record head-motion clip\./);
+      expect(text('head-clips')).not.toMatch(/Owner tools/);
     });
 
     it('says "you", never he or she; heart-rate wording passes the M11 list too', () => {
