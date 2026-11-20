@@ -229,7 +229,7 @@ describe('toWire (WatchConnectivity takes property-list values only)', () => {
         warmup: true,
         repsText: '10 reps',
         weightText: '20 kg',
-        side: { now: 'right', label: 'Right arm', first: true },
+        side: { now: 'right', label: 'Right arm', nextButton: 'Next arm', first: true },
       },
       rest: { endsAt: 2_000_000, targetSec: 90 },
       next: {

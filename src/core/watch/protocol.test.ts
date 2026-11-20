@@ -258,7 +258,7 @@ describe('watchSnapshot', () => {
       setCount: 2,
       repsText: '8–10 reps',
       weightText: '22.5 kg',
-      side: { now: 'right', label: 'Right arm', first: true },
+      side: { now: 'right', label: 'Right arm', nextButton: 'Next arm', first: true },
     });
     expect(snap.next).toEqual({
       name: 'One-Arm Row',
@@ -266,7 +266,7 @@ describe('watchSnapshot', () => {
       setCount: 2,
       repsText: '8–10 reps',
       weightText: '22.5 kg',
-      side: { now: 'left', label: 'Left arm', first: false },
+      side: { now: 'left', label: 'Left arm', nextButton: 'Next arm', first: false },
       restSec: 0,
     });
   });
@@ -274,16 +274,26 @@ describe('watchSnapshot', () => {
   it('one-sided second side: not first; the lookahead is the rest, then set 2 on the first side', () => {
     const s = run(startSession(oneSidedDay, 's2', T0), { type: 'NEXT_SIDE', now: sec(20) });
     const snap = watchSnapshot(s, ctx, 2, sec(21));
-    expect(snap.current?.side).toEqual({ now: 'left', label: 'Left arm', first: false });
+    expect(snap.current?.side).toEqual({
+      now: 'left',
+      label: 'Left arm',
+      nextButton: 'Next arm',
+      first: false,
+    });
     expect(snap.next).toMatchObject({
       setNo: 2,
-      side: { now: 'right', label: 'Right arm', first: true },
+      side: { now: 'right', label: 'Right arm', nextButton: 'Next arm', first: true },
       restSec: 75,
     });
     // On Rest the upcoming one-sided set starts on the first side; its lookahead is the second.
     const rest = run(s, { type: 'SET_DONE', now: sec(40) });
     const r = watchSnapshot(rest, ctx, 3, sec(41));
-    expect(r.current?.side).toEqual({ now: 'right', label: 'Right arm', first: true });
+    expect(r.current?.side).toEqual({
+      now: 'right',
+      label: 'Right arm',
+      nextButton: 'Next arm',
+      first: true,
+    });
     expect(r.next).toMatchObject({ setNo: 2, side: { now: 'left', first: false }, restSec: 0 });
   });
 
@@ -292,7 +302,26 @@ describe('watchSnapshot', () => {
     expect(watchSnapshot(s, ctx, 1, sec(2)).current?.side).toEqual({
       now: 'right',
       label: 'Right leg',
+      nextButton: 'Next leg',
       first: true,
+    });
+  });
+});
+
+describe('watchSnapshot: the phone-made rest line (M14 task 16 needs it on the watch)', () => {
+  it('carries rest.readyLine only on Rest and only when the phone passes it', () => {
+    const s = startSession(oneSidedDay, 's2', T0);
+    const line = 'Heart rate back down. Ready when you are.';
+    const atExercise = watchSnapshot(s, { ...ctx, readyLine: line }, 1, sec(1));
+    expect(atExercise.rest).toBeUndefined();
+    const rest = run(run(s, { type: 'NEXT_SIDE', now: sec(20) }), {
+      type: 'SET_DONE',
+      now: sec(40),
+    });
+    expect(watchSnapshot(rest, ctx, 2, sec(41)).rest?.readyLine).toBeUndefined();
+    expect(watchSnapshot(rest, { ...ctx, readyLine: line }, 3, sec(41)).rest).toMatchObject({
+      targetSec: 75,
+      readyLine: line,
     });
   });
 });

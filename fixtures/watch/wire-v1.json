@@ -42,7 +42,7 @@
           "setCount": 3,
           "repsText": "8–12 reps",
           "weightText": "22.5 kg",
-          "side": { "now": "right", "label": "Right arm", "first": true }
+          "side": { "now": "right", "label": "Right arm", "nextButton": "Next arm", "first": true }
         },
         "next": {
           "name": "One-Arm Dumbbell Row",
@@ -50,7 +50,7 @@
           "setCount": 3,
           "repsText": "8–12 reps",
           "weightText": "22.5 kg",
-          "side": { "now": "left", "label": "Left arm", "first": false },
+          "side": { "now": "left", "label": "Left arm", "nextButton": "Next arm", "first": false },
           "restSec": 0
         },
         "settings": { "hrInApp": true, "recoveryHint": false, "saveToHealth": true },
@@ -70,7 +70,7 @@
           "setCount": 3,
           "repsText": "8–12 reps",
           "weightText": "22.5 kg",
-          "side": { "now": "right", "label": "Right arm", "first": true }
+          "side": { "now": "right", "label": "Right arm", "nextButton": "Next arm", "first": true }
         },
         "next": {
           "name": "One-Arm Dumbbell Row",
@@ -78,7 +78,7 @@
           "setCount": 3,
           "repsText": "8–12 reps",
           "weightText": "22.5 kg",
-          "side": { "now": "left", "label": "Left arm", "first": false },
+          "side": { "now": "left", "label": "Left arm", "nextButton": "Next arm", "first": false },
           "restSec": 0
         },
         "settings": { "hrInApp": true, "recoveryHint": false, "saveToHealth": true },
@@ -103,7 +103,7 @@
           "repsText": "5 reps",
           "weightText": "135 lb"
         },
-        "rest": { "endsAt": 1763600180000, "targetSec": 90 },
+        "rest": { "endsAt": 1763600180000, "targetSec": 90, "readyLine": "Heart rate back down. Ready when you are." },
         "next": {
           "name": "Barbell Deadlift",
           "setNo": 2,
@@ -131,7 +131,7 @@
           "repsText": "5 reps",
           "weightText": "135 lb"
         },
-        "rest": { "endsAt": 1763600180000, "targetSec": 90 },
+        "rest": { "endsAt": 1763600180000, "targetSec": 90, "readyLine": "Heart rate back down. Ready when you are." },
         "next": {
           "name": "Barbell Deadlift",
           "setNo": 2,
@@ -227,7 +227,7 @@
           "setCount": 3,
           "repsText": "8–12 reps",
           "weightText": "22.5 kg",
-          "side": { "now": "right", "label": "Right arm", "first": true }
+          "side": { "now": "right", "label": "Right arm", "nextButton": "Next arm", "first": true }
         },
         "next": {
           "name": "One-Arm Dumbbell Row",
@@ -235,7 +235,7 @@
           "setCount": 3,
           "repsText": "8–12 reps",
           "weightText": "22.5 kg",
-          "side": { "now": "left", "label": "Left arm", "first": false },
+          "side": { "now": "left", "label": "Left arm", "nextButton": "Next arm", "first": false },
           "restSec": 0
         },
         "settings": { "hrInApp": true, "recoveryHint": false, "saveToHealth": true },

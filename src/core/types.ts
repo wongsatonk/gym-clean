@@ -938,8 +938,12 @@ export type WatchSetView = {
   warmup?: true;
   repsText: string;
   weightText: string;
-  /** M13b one-sided sets: which side now ("Right arm"), and whether it is the first side. */
-  side?: { now: WorkSide; label: string; first: boolean };
+  /**
+   * M13b one-sided sets: which side now ("Right arm"), the first side's primary button word
+   * ("Next arm" / "Next leg", made on the phone so the watch never composes copy), and whether
+   * it is the first side.
+   */
+  side?: { now: WorkSide; label: string; nextButton: string; first: boolean };
 };
 
 export type WatchSnapshot = {
@@ -951,7 +955,8 @@ export type WatchSnapshot = {
   paused: boolean;
   dayName?: string;
   current?: WatchSetView;
-  rest?: { endsAt: number; targetSec: number };
+  /** `readyLine`: the phone's "Heart rate back down…" line once it has fired for this rest. */
+  rest?: { endsAt: number; targetSec: number; readyLine?: string };
   /** One-step lookahead so Set done works while the phone is out of reach. */
   next?: WatchSetView & { restSec: number };
   summary?: { sets: number; minutes: number; avgBpm?: number };

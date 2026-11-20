@@ -60,6 +60,8 @@ export type WatchSnapshotContext = {
   dayName?: string;
   /** Summary: the session's average heart rate when the caller has a better one than the sets'. */
   avgBpm?: number;
+  /** Rest only: the "back down" line the phone showed for this rest (the watch shows it as is). */
+  readyLine?: string;
 };
 
 const WATCH_EVENT_TYPES: readonly WatchEventType[] = [
@@ -97,6 +99,7 @@ function setView(s: SessionState, ctx: WatchSnapshotContext): WatchSetView | nul
     view.side = {
       now: s.side,
       label: ONE_SIDED_COPY[limb].sideLabel[s.side],
+      nextButton: ONE_SIDED_COPY[limb].nextButton,
       first: s.doneSide === undefined,
     };
   }
@@ -199,6 +202,7 @@ export function watchSnapshot(
       ? {
           endsAt: now + state.restTargetSec * 1000 - restElapsedMs(state, now),
           targetSec: state.restTargetSec,
+          ...(ctx.readyLine ? { readyLine: ctx.readyLine } : {}),
         }
       : null;
   return {

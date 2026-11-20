@@ -98,6 +98,9 @@ export function createWatchHost(d: WatchHostDeps): WatchHost {
   const hrBySet = new Map<string, SetHr>();
   let fired = false;
   let firedKey = '';
+  /** The back-down line shown for the rest at `readyKey`, sent to the watch with that rest. */
+  let readyKey = '';
+  let readyText = '';
   let lastKey = '';
   let lastSentAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -109,12 +112,15 @@ export function createWatchHost(d: WatchHostDeps): WatchHost {
     const now = d.now();
     const dayName = s ? undefined : d.dayName();
     const avgBpm = s && s.phase === 'summary' ? summaryAvg(s.logs) : undefined;
+    const readyLine =
+      s && s.phase === 'rest' && readyKey === `${s.sessionId}:${s.logs.length}` ? readyText : '';
     const ctx = {
       unit: d.unit(),
       exerciseName: d.exerciseName,
       settings,
       ...(dayName !== undefined ? { dayName } : {}),
       ...(avgBpm !== undefined ? { avgBpm } : {}),
+      ...(readyLine ? { readyLine } : {}),
     };
     const r = sendWatchSnapshot(link, s, ctx, now);
     link = r.link;
@@ -264,6 +270,11 @@ export function createWatchHost(d: WatchHostDeps): WatchHost {
       if (v.fire) {
         fired = true;
         if (v.say) d.speak(v.say);
+        if (v.recovery) {
+          readyKey = key;
+          readyText = v.recovery;
+          send(s); // the watch shows the same line on its Rest screen
+        }
       }
       const line: HrLine = {
         ...(v.bpm !== undefined ? { bpm: v.bpm } : {}),

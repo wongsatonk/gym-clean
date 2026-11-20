@@ -265,7 +265,12 @@ test('one-arm row: Next arm on the watch → left arm, watch Set done → one se
   await linkUp(page);
   const right = await rowSet2(page);
   expect(right.phase).toBe('exercise');
-  expect(right.current?.side).toEqual({ now: 'right', label: 'Right arm', first: true });
+  expect(right.current?.side).toEqual({
+    now: 'right',
+    label: 'Right arm',
+    nextButton: 'Next arm',
+    first: true,
+  });
   // The watch's next step on the first side is the other arm, with no rest in between.
   expect(right.next).toMatchObject({ name: 'One-Arm Dumbbell Row', setNo: 2, restSec: 0 });
 
@@ -277,7 +282,12 @@ test('one-arm row: Next arm on the watch → left arm, watch Set done → one se
   await expect(setDoneBtn(page)).toBeVisible();
   await expect.poll(async () => (await lastSnap(page)).current?.side?.now).toBe('left');
   const left = await lastSnap(page);
-  expect(left.current?.side).toEqual({ now: 'left', label: 'Left arm', first: false });
+  expect(left.current?.side).toEqual({
+    now: 'left',
+    label: 'Left arm',
+    nextButton: 'Next arm',
+    first: false,
+  });
   expect(left.next).toMatchObject({ setNo: 3 });
 
   await page.clock.runFor(30_000);
