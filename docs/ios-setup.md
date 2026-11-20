@@ -423,6 +423,21 @@ xcodebuild -scheme GymHeadMotionCore -destination 'platform=iOS Simulator,name=i
 # or on the Mac itself: swift test
 ```
 
+Apple Watch link unit tests (M14): the watch app's logic (snapshot decoding, offline one-step
+lookahead, the stored tap queue, haptic cues, heart-rate batches, link state) and the iPhone
+plugin's (status, envelopes, lifecycle). Both read the shared wire fixture
+`fixtures/watch/wire-v1.json`, which `src/native/watch.test.ts` also reads, so a change to the
+format must change all three:
+
+```
+cd "ios/App/GymWatch Watch App/GymWatchCore" && swift test
+cd ios/App/App/Plugins/GymWatch/GymWatchBridgeCore && swift test
+```
+
+The iPhone + embedded watch app build for the simulator with
+`xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' build`
+(`-sdk iphonesimulator` no longer works with the watch target).
+
 The simulator has no AirPods to pair, so head-motion frames are only ever seen on the iPhone; on
 the simulator the app takes the "no AirPods / unsupported" path.
 The synthetic head-motion clips are regenerated with `node fixtures/headmotion/gen-synthetic.mjs`

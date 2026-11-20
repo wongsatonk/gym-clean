@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WatchMessage, WatchSnapshot } from '../core/types';
+import { WATCH_EXTEND_REST_SEC } from '../core/watch/protocol';
+import WIRE from '../../fixtures/watch/wire-v1.json';
 import { createFakeWatch, installFakeWatch } from './fakeWatch';
 import {
   DIRECT_WATCH_TIMEOUT_MS,
@@ -651,4 +653,46 @@ describe('fake GymWatch (fakeWatch.ts, for e2e and the manual run)', () => {
     const w = await loadWatch({ cap: fake.cap });
     expect(await w.status()).toBe('noWatch');
   });
+});
+
+// M14 task 18b: the shared wire fixture. GymWatchCore (watch) and GymWatchBridgeCore (iPhone
+// plugin) XCTests read the same file, so the three sides can't drift apart.
+describe('wire format fixture (fixtures/watch/wire-v1.json)', () => {
+  it('is format v1 and uses the phone +30 s', () => {
+    expect(WIRE.format).toBe('gym-clean-watch-wire');
+    expect(WIRE.v).toBe(1);
+    expect(WIRE.extendRestSec).toBe(WATCH_EXTEND_REST_SEC);
+  });
+
+  it.each(WIRE.snapshots.map((s) => [s.name, s] as const))(
+    'toWire(snapshot) gives the wire dictionary: %s',
+    (_name, s) => {
+      expect(toWire(s.ts)).toEqual(s.wire);
+    },
+  );
+
+  it('the snapshot envelope carries a fixture snapshot unchanged', () => {
+    const { snapshotEnvelope, snapshotEnvelopeOf } = WIRE.phoneToWatch;
+    expect(snapshotEnvelope.kind).toBe('snapshot');
+    expect(snapshotEnvelope.snapshot).toEqual(WIRE.snapshots[snapshotEnvelopeOf]?.wire);
+  });
+
+  it('the ack envelope has the same shape as an ack WatchMessage', () => {
+    const { ackEnvelope, ackIds } = WIRE.phoneToWatch;
+    expect(parseWatchMessage(ackEnvelope)).toEqual({ kind: 'ack', ids: ackIds });
+  });
+
+  it.each(WIRE.watchToPhone.map((m) => [m.name, m] as const))(
+    'parseWatchMessage accepts what the watch sends: %s',
+    (_name, m) => {
+      expect(parseWatchMessage(m.wire)).toEqual(m.parsed);
+    },
+  );
+
+  it.each(WIRE.status.map((s) => [s.name, s] as const))(
+    'mapWatchStatus reads the plugin reply: %s',
+    (_name, s) => {
+      expect(mapWatchStatus(s.reply)).toBe(s.ts as WatchStatus);
+    },
+  );
 });

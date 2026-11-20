@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// No session running on the phone: say where to start, plus the day's name once the phone has
-/// sent it (the idle snapshot's `dayName`, wired in task 15). Layout only; the words are SPEC M14's.
+/// sent it (the idle snapshot's `dayName`, via `WatchLink`). Layout only; the words are SPEC M14's.
 struct IdleView: View {
     let dayName: String?
 
@@ -28,8 +28,8 @@ struct IdleView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Simulator screenshots only (Debug builds): launch with `-GymWatchPreviewDayName "Push A"`.
-    /// Release builds show no day name until the phone sends one.
+    /// Screenshot aid only (Debug builds): launch with `-GymWatchPreviewDayName "Push A"`; used
+    /// only while no snapshot has given a day name. Release builds show none until the phone sends one.
     static var launchDayName: String? {
         #if DEBUG
         return UserDefaults.standard.string(forKey: "GymWatchPreviewDayName")

@@ -30,6 +30,12 @@
 		F1A7C4000000000000000002 /* IdleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000012 /* IdleView.swift */; };
 		F1A7C4000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000013 /* Assets.xcassets */; };
 		F1A7C4000000000000000004 /* GymWatch Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000010 /* GymWatch Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A7B88E000000000000000002 /* GymWatchPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B88E000000000000000012 /* GymWatchPlugin.swift */; };
+		A7B88E000000000000000003 /* GymWatchBridgeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A7B88E000000000000000023 /* GymWatchBridgeCore */; };
+		A7B88E000000000000000004 /* GymWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B88E000000000000000013 /* GymWatchLink.swift */; };
+		F1A7C4000000000000000005 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000017 /* WatchLink.swift */; };
+		F1A7C4000000000000000006 /* SessionPlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000018 /* SessionPlaceholderView.swift */; };
+		F1A7C4000000000000000007 /* GymWatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = F1A7C4000000000000000061 /* GymWatchCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +89,10 @@
 		F1A7C4000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F1A7C4000000000000000015 /* GymWatch Watch App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "GymWatch Watch App.entitlements"; sourceTree = "<group>"; };
 		F1A7C4000000000000000016 /* SigningWatch.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SigningWatch.xcconfig; sourceTree = SOURCE_ROOT; };
+		A7B88E000000000000000012 /* GymWatchPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymWatchPlugin.swift; sourceTree = "<group>"; };
+		A7B88E000000000000000013 /* GymWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymWatchLink.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000017 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000018 /* SessionPlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPlaceholderView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -95,6 +105,7 @@
 				C2B22E000000000000000003 /* GymSpeechCore in Frameworks */,
 				D3C33E000000000000000003 /* GymBrainCore in Frameworks */,
 				E4D44E000000000000000003 /* GymHeadMotionCore in Frameworks */,
+				A7B88E000000000000000003 /* GymWatchBridgeCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -102,6 +113,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F1A7C4000000000000000007 /* GymWatchCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -155,6 +167,7 @@
 				C2B22E000000000000000014 /* GymSpeech */,
 				D3C33E000000000000000014 /* GymBrain */,
 				E4D44E000000000000000014 /* GymHeadMotion */,
+				A7B88E000000000000000014 /* GymWatch */,
 			);
 			path = Plugins;
 			sourceTree = "<group>";
@@ -192,11 +205,22 @@
 			path = GymHeadMotion;
 			sourceTree = "<group>";
 		};
+		A7B88E000000000000000014 /* GymWatch */ = {
+			isa = PBXGroup;
+			children = (
+				A7B88E000000000000000012 /* GymWatchPlugin.swift */,
+				A7B88E000000000000000013 /* GymWatchLink.swift */,
+			);
+			path = GymWatch;
+			sourceTree = "<group>";
+		};
 		F1A7C4000000000000000020 /* GymWatch Watch App */ = {
 			isa = PBXGroup;
 			children = (
 				F1A7C4000000000000000011 /* GymWatchApp.swift */,
 				F1A7C4000000000000000012 /* IdleView.swift */,
+				F1A7C4000000000000000018 /* SessionPlaceholderView.swift */,
+				F1A7C4000000000000000017 /* WatchLink.swift */,
 				F1A7C4000000000000000013 /* Assets.xcassets */,
 				F1A7C4000000000000000014 /* Info.plist */,
 				F1A7C4000000000000000015 /* GymWatch Watch App.entitlements */,
@@ -228,6 +252,7 @@
 				C2B22E000000000000000023 /* GymSpeechCore */,
 				D3C33E000000000000000023 /* GymBrainCore */,
 				E4D44E000000000000000023 /* GymHeadMotionCore */,
+				A7B88E000000000000000023 /* GymWatchBridgeCore */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -246,6 +271,9 @@
 			dependencies = (
 			);
 			name = "GymWatch Watch App";
+			packageProductDependencies = (
+				F1A7C4000000000000000061 /* GymWatchCore */,
+			);
 			productName = "GymWatch Watch App";
 			productReference = F1A7C4000000000000000010 /* GymWatch Watch App.app */;
 			productType = "com.apple.product-type.application";
@@ -284,6 +312,8 @@
 				C2B22E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymSpeech/GymSpeechCore" */,
 				D3C33E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymBrain/GymBrainCore" */,
 				E4D44E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHeadMotion/GymHeadMotionCore" */,
+				A7B88E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymWatch/GymWatchBridgeCore" */,
+				F1A7C4000000000000000060 /* XCLocalSwiftPackageReference "GymWatch Watch App/GymWatchCore" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -332,6 +362,8 @@
 				C2B22E000000000000000004 /* GymSpeechEngine.swift in Sources */,
 				D3C33E000000000000000002 /* GymBrainPlugin.swift in Sources */,
 				E4D44E000000000000000002 /* GymHeadMotionPlugin.swift in Sources */,
+				A7B88E000000000000000002 /* GymWatchPlugin.swift in Sources */,
+				A7B88E000000000000000004 /* GymWatchLink.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -341,6 +373,8 @@
 			files = (
 				F1A7C4000000000000000001 /* GymWatchApp.swift in Sources */,
 				F1A7C4000000000000000002 /* IdleView.swift in Sources */,
+				F1A7C4000000000000000005 /* WatchLink.swift in Sources */,
+				F1A7C4000000000000000006 /* SessionPlaceholderView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -490,14 +524,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 478;
+				CURRENT_PROJECT_VERSION = 515;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.16.3;
+				MARKETING_VERSION = 1.17.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -513,14 +547,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 478;
+				CURRENT_PROJECT_VERSION = 515;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.16.3;
+				MARKETING_VERSION = 1.17.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
 				SWIFT_VERSION = 5.0;
@@ -535,7 +569,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "GymWatch Watch App/GymWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 478;
+				CURRENT_PROJECT_VERSION = 515;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "GymWatch Watch App/Info.plist";
@@ -543,7 +577,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.16.3;
+				MARKETING_VERSION = 1.17.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -562,7 +596,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "GymWatch Watch App/GymWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 478;
+				CURRENT_PROJECT_VERSION = 515;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "GymWatch Watch App/Info.plist";
@@ -570,7 +604,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.16.3;
+				MARKETING_VERSION = 1.17.0;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -636,6 +670,14 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = App/Plugins/GymHeadMotion/GymHeadMotionCore;
 		};
+		A7B88E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymWatch/GymWatchBridgeCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = App/Plugins/GymWatch/GymWatchBridgeCore;
+		};
+		F1A7C4000000000000000060 /* XCLocalSwiftPackageReference "GymWatch Watch App/GymWatchCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "GymWatch Watch App/GymWatchCore";
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -663,6 +705,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E4D44E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHeadMotion/GymHeadMotionCore" */;
 			productName = GymHeadMotionCore;
+		};
+		A7B88E000000000000000023 /* GymWatchBridgeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A7B88E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymWatch/GymWatchBridgeCore" */;
+			productName = GymWatchBridgeCore;
+		};
+		F1A7C4000000000000000061 /* GymWatchCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1A7C4000000000000000060 /* XCLocalSwiftPackageReference "GymWatch Watch App/GymWatchCore" */;
+			productName = GymWatchCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
