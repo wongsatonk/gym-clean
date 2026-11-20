@@ -66,8 +66,8 @@ iPhone app. You set nothing extra for it: `ios/App/SigningWatch.xcconfig` takes 
 team from the same files and makes the watch id `<your id>.watchkitapp` (its
 `WKCompanionAppBundleIdentifier` is your id). The first `npm run ios:install` after it lands
 registers that id on your team as one more App ID (of the free 10 per 7 days), with HealthKit.
-Installing on a watch, Developer Mode on the watch and the rest come in the watch section (M14
-task 19).
+Installing on a watch, Developer Mode on the watch and the rest are in
+[Apple Watch and AirPods](#apple-watch-and-airpods-m14-1170) below.
 
 **Don't choose a Team in Xcode's "Signing & Capabilities" tab.** Xcode would write your team id into
 `project.pbxproj`, which is committed. If it ever happens, undo it with
@@ -185,6 +185,8 @@ The iPhone app's version follows `package.json`: `node scripts/sync-ios-version.
   the app.
 - **3 devices:** a free team can have up to 3 registered devices (they also expire after 7 days).
 - **3 apps per device** and **10 App IDs per 7 days.** Keep one bundle id and you won't get close.
+  Since 1.17.0 the Apple Watch app is one more App ID (`<your id>.watchkitapp`), registered once;
+  see [Apple Watch and AirPods](#apple-watch-and-airpods-m14-1170) for the watch's share of the limits.
 - The paid Apple Developer Program (US$99/year) removes the 7-day re-install and allows TestFlight.
   Whether that's worth it is your call at Checkpoint G; nothing in M9 needs it.
 
@@ -215,6 +217,183 @@ the person wants Health, the mic, reminders or the Apple coach and you can plug 
 only (no workouts, no personal data). On her phone, My gym → **Import a gym file** → check the
 preview → Apply. Or tick the kit by hand.
 
+## Apple Watch and AirPods (M14, 1.17.0)
+
+Both are optional and only in the iPhone app. The phone stays the brain: the watch is a remote with
+heart rate, the AirPods add head hints and a few counted moves. Nothing here needs a paid account.
+The same steps work on a second iPhone; a phone without a watch or AirPods just shows "Not used".
+
+### What works where (checked 2026-11-20)
+
+| | Status |
+|---|---|
+| AirPods Pro 2 head movement on the iPhone | **Works** on a real iPhone 17 Pro (iOS 27.3): about 50 updates a second, also while music plays from another app (task 2, 2026-11-18). |
+| Watch app in the Simulator | **Works**: remote, offline queue, heart rate, Save to Apple Health (`docs/m14-roundtrip.md`). |
+| Watch app on a real Apple Watch | **Not installed yet.** Xcode has never listed the Series 9 (see "When Xcode doesn't see the watch"); until it does, the watch can't be added to your team and the watch app can't be signed for it. |
+
+### The supported setup
+
+- **Phone unlocked with the screen on**, in a pocket or face down on the floor or bench. The watch
+  follows the phone within about a second. A locked phone is not supported: the watch keeps its rest
+  countdown and holds your taps, and they arrive once the phone is unlocked again.
+- Start the workout on the phone (Today → Start workout). The watch then shows the set, Set done,
+  Rest with Start now, and (swipe up) Pause, +30 s and Skip exercise. One-arm sets show **Next arm**
+  first. The watch never starts a workout on its own.
+- Out of reach (phone left behind), the watch says **Not connected**, keeps counting your rest, and
+  keeps each tap ("Will sync") until the phone confirms it. Back in reach, the taps arrive in order.
+
+### Install the watch app (first time, once Xcode sees the watch)
+
+The watch app is inside the iPhone app; there is no separate install command.
+
+1. Watch on your wrist, unlocked, charged, paired with this iPhone; iPhone and Mac on the same Wi-Fi,
+   Bluetooth on.
+2. Plug the iPhone into the Mac and open Xcode → Window → **Devices and Simulators**. The watch shows
+   under the iPhone once Xcode has paired with it (the first pairing can take 10–20 minutes).
+3. On the watch: **Settings → Privacy & Security → Developer Mode → On**, then restart the watch and
+   confirm. The switch only appears after Xcode has started pairing with the watch.
+4. `npm run ios:install` (step 6). With the watch registered, it signs both apps; the first run
+   registers `<your id>.watchkitapp` on your team. The install gate checks that the watch app inside
+   has the same version, build and commit as the iPhone app.
+5. On the iPhone: **Watch app → My Watch →** scroll to **Available Apps → Gym Clean → Install** (if
+   "Automatic App Install" is on, it installs by itself). Then open Gym Clean on the watch once: it
+   says "Start on your iPhone" with the day's name.
+6. Gym Clean → Settings → **Self-check**: the Apple Watch line should read Ready.
+
+Not yet tried on a real watch: whether step 5 is needed or the app arrives by itself. Note it at
+Checkpoint L.
+
+### Re-sign every 7 days, and the free limits
+
+- The watch app expires together with the iPhone app (7 days). `npm run ios:install` re-signs and
+  re-installs both; if the watch keeps the old one, install it again from the Watch app (step 5).
+- **Both iPhones need the 7-day re-sign**, each plugged in: `npm run ios:install -- --device "<name>"`.
+- Free team limits: **3 devices** (now your iPhone, the second iPhone and the watch, if Apple counts
+  the watch, which it doesn't document: that would use the last slot), **3 apps per device**, **10 App
+  IDs per 7 days** (the watch app is one, registered once).
+- If Xcode says "maximum number of apps", remove dev apps you no longer use from that device (for
+  example the task 2 watch-spike test app, from the iPhone and the watch), then install again.
+
+### When Xcode doesn't see the watch
+
+What was tried on 2026-11-18 (task 2) and did **not** help: (1) the cable moved from the second
+iPhone to yours; (2) Devices and Simulators open on your iPhone, the watch scheme as run destination,
+watch unlocked, Trust, restarts; (3) watch Developer Mode, quit Xcode, iPhone Settings → Developer →
+**Clear Trusted Computers**, re-plug, Trust, reopen Xcode. `xcrun devicectl list devices` listed both
+iPhones but never the watch.
+
+Not tried yet, in this order:
+1. **Restart the Mac**, then plug in the iPhone, unlock both, and open Devices and Simulators again.
+2. **Unpair and re-pair the watch** with the iPhone (Watch app → All Watches → (i) → Unpair; the
+   iPhone keeps a backup to restore from; about 30 minutes). Then open Devices and Simulators again.
+
+If neither works, tell Claude what Devices and Simulators shows (screenshot of the iPhone row); the
+AirPods part keeps working either way.
+
+### The first watch workout: Health access
+
+- The first time a workout starts on the watch, the watch shows one screen first: "To show your
+  heart rate, Gym Clean runs a workout on your watch. Health will ask for access. The workout is
+  saved to Health only if you turn on Save to Apple Health." → **Continue**.
+- Then the Health sheet **on the watch** (never on the phone): it asks to **write** Active Energy,
+  Workouts and Heart Rate and to **read** Heart Rate and Active Energy, then **how much past data**
+  to share (past 30 days or all recorded data, plus future data; the watch app only uses the heart
+  rate of the workout that is running). Turn them on and tap Done.
+- This happens **whatever Save to Apple Health says**, because heart rate on a watch comes from a
+  workout session, and a workout session needs permission to write workouts. It's asked once.
+- If you say no: the watch still works as a remote, without heart rate, and Settings → Apple Watch
+  says how to allow it later (in the Health app on the iPhone: your picture → Apps → Gym Clean).
+
+### Save to Apple Health (Settings → Apple Watch, off by default)
+
+- **On:** each gym session with the watch is saved as a **Strength Training workout** in Apple
+  Health when you finish.
+- **Off:** the session's workout is thrown away at the end: **no workout record** in Health.
+- **Either way**, the heart rate and calories your watch measures during the session stay in Health,
+  like your other Apple Watch readings. Gym Clean never sends them anywhere.
+- Turning it on shows what it does; there is no permission prompt on the phone. Gym Clean's own
+  weekly load skips the workouts it saved, so they are never counted twice. Whether WHOOP counts
+  them twice is a Checkpoint L question.
+
+### AirPods: head tracking check
+
+1. AirPods Pro 2 (or other AirPods with head tracking) in both ears, connected to **this iPhone**.
+2. Gym Clean → Settings → **AirPods**: "Your AirPods are connected." Turn on **Use AirPods**: a short
+   why page, then iOS asks for **Motion & Fitness** once ("Uses your AirPods' head movement to remind
+   you to keep your head still and to count some reps. Stays on this phone."). Allow.
+3. Turn on the uses you want: Head still, Neck, Count reps (calf raises and shrugs, still learning).
+4. Settings → Self-check: the AirPods line reads Ready.
+- "No AirPods connected right now": put both buds in, check they're connected to the iPhone (not
+  the Mac or iPad), and open the screen again. "Motion access is off": iPhone Settings → Privacy &
+  Security → Motion & Fitness → Gym Clean on.
+- Taking a bud out stops the head readings (they come back within seconds when it's back in);
+  nothing else changes and no error shows.
+
+### Record head-motion clips (owner tools)
+
+Real clips make the head counts better (SPEC M14, "Head-motion fixture recording guide").
+
+1. Owner tools on: Settings → About → **Owner tools** on (on by default; if the switch isn't there,
+   tap the version line 7 times).
+2. Settings → **To-dos → Wrist and ears → "Record head clips…" → Try it**. This opens **Head clips**
+   (the recorder has no other button yet).
+3. Pick the exercise and Clean or Mistakes, type the reps (and head mistakes / half reps), put the
+   phone on the bench, **Record**, do the set with AirPods in, **Stop**.
+4. Check the frame count and the rate line (about 50 Hz), then **Save file** → share sheet →
+   AirDrop to the Mac. Or **Discard**. Nothing is kept in the app.
+5. Per exercise: one clean clip (head still, full range) and one with mistakes (2–3 looks to the
+   side, 2 chin-up or chin-down moments; for calf raises and shrugs 2 half reps), 10–30 s each.
+   Curl, row, press, push-ups, calf raises, shrugs. Files hold numbers only.
+
+### Checkpoint L (gym, watch + AirPods, a few sessions)
+
+Report each line as pass / fail plus anything odd. Never paste heart-rate values or Health data;
+"it showed a number" is enough.
+
+**Before the gym**
+1. Settings → About shows 1.17.0. Self-check: every line ready (Apple Watch and AirPods included).
+2. The watch app is installed and says "Start on your iPhone" with today's day name.
+
+**First watch workout**
+3. Start on the phone: the watch shows the explain screen, then the Health sheet with write Active
+   Energy / Workouts / Heart Rate and read Heart Rate / Active Energy, then the past-data question.
+   Nothing asks on the phone.
+4. Settings → Apple Watch says Health access is on.
+
+**Remote**
+5. Set done, Start now, Pause / Resume, +30 s from the watch: the phone follows within about a
+   second. Next arm on a one-arm row.
+6. Haptics: a tap at 10 s left, a stronger one at rest end, a light one on Set done.
+7. One session with the phone **in a pocket**, one with it **face down on the floor**: any lag or
+   missed taps?
+8. **Walk away from the phone** (out of reach), tap Set done and Start now on the watch, come back:
+   the watch said Not connected and Will sync; the taps arrive once, in order, and the set shows
+   once on the phone. (This is the queued `transferUserInfo` path; the Simulator can't test it.)
+
+**Heart rate**
+9. Rest shows "Heart rate … bpm" and the Watch chip; it keeps updating with your wrist down.
+10. "Heart rate back down. Ready when you are." on Rest: too early, about right, or too late?
+
+**Save to Apple Health**
+11. A session with Save **off**: Health → Browse → Workouts shows **no** Gym Clean workout for it;
+    Heart Rate shows samples from that time.
+12. A session with Save **on**: Health shows a Strength Training workout from Gym Clean. Does WHOOP
+    count it twice?
+
+**AirPods**
+13. Look to the side during a curl or press set: "Keep your head still." once, between reps; staying
+    still: no hint.
+14. Push-ups with your chin dropping: "Keep your neck long, eyes ahead." once.
+15. Calf raises and shrugs: how many sets counted exactly right?
+16. Music from another app keeps playing the whole time.
+
+**Clips**
+17. Head clips recorded per the guide above and on the Mac (or "not yet").
+
+If something goes wrong with the watch link and the phone is plugged into the Mac, open Console.app,
+pick the iPhone (or the watch), and filter for `GymWatchTrace`: Debug builds log one line per
+message (type and id only, no heart-rate values). Copy those lines for Claude.
+
 ## Privacy, in the app
 
 - The web app is bundled in the app: no `server.url`, no remote config, no analytics, no crash
@@ -222,9 +401,16 @@ preview → Apply. Or tick the kit by hand.
 - Permissions: the camera (text above), from M11 **Apple Health read-only** (step 7), and from M12
   slice 2 the **microphone**, asked the first time you hold the coach's mic button ("Lets you talk
   to the coach. Audio stays on this phone."). Speech is turned into text on the phone; no audio is
-  saved or sent. No location, motion, Health writing or background modes. Health values go from HealthKit
-  to the app's own storage on the phone as per-day summaries; the plugin itself keeps nothing and
-  makes no network request.
+  saved or sent. Health values go from HealthKit to the app's own storage on the phone as per-day
+  summaries; the plugin itself keeps nothing and makes no network request. No location.
+- Since 1.17.0 (M14): **Motion** on the iPhone, asked the first time you turn on Settings → AirPods
+  ("Uses your AirPods' head movement to remind you to keep your head still and to count some reps.
+  Stays on this phone."). Head movement is used during a set and dropped; a set keeps only three
+  small numbers. On the **watch**: Health access (read heart rate and active energy; write
+  workouts, heart rate and active energy) asked at its first workout, and the `workout-processing`
+  background mode so the watch keeps reading heart rate while its screen is down. The watch talks
+  only to your iPhone (WatchConnectivity); neither app makes a network request. Details in
+  [Apple Watch and AirPods](#apple-watch-and-airpods-m14-1170).
 - **Web Inspector** (Safari → Develop → your iPhone) works only for Debug builds, which is what Xcode's
   Run, `npm run ios:install` and `npm run ios:run` make. Use it to check that a session makes no network requests.
 - What git never sees: `ios/App/Signing.local.xcconfig`, `ios/App/App/public/` (the copied web build),
@@ -396,6 +582,21 @@ On the watchOS 27.2 simulator the Health sheet lists write: Active Energy, Worko
 read: Heart Rate, Active Energy, then asks how much past data to share (past 30 days or all, plus
 future data). With everything turned off the session still gets created, then fails to start
 collecting; the watch then stays a remote without heart rate.
+
+Phone ↔ watch round trip (M14 task 27, steps and results in `docs/m14-roundtrip.md`): build with
+`-destination id=<iPhone simulator id>`, install both apps as above, launch the iPhone app, then the
+watch app with `-GymWatchDebugLinkControl YES`. Debug builds log one line per message on both sides
+(category `GymWatchTrace`: type, id, rev, phase; heart rate only as a sample count):
+
+```
+xcrun simctl spawn <sim id> log stream --level debug --style compact --predicate 'category == "GymWatchTrace"'
+xcrun simctl spawn <watch id> notifyutil -p <your id>.watchkitapp.debug.linkOff   # watch: link not reachable
+xcrun simctl spawn <watch id> notifyutil -p <your id>.watchkitapp.debug.linkOn    # back: queued taps replay
+```
+
+The Simulator never delivers `transferUserInfo`, and backgrounding or stopping the phone app does not
+make the watch unreachable (`simctl unpair` shuts the watch simulator down), hence the Debug-only
+link switch. Without the launch argument the watch registers nothing.
 
 This builds ad-hoc signed (`CODE_SIGN_IDENTITY=-`), which needs no Apple ID or team. Don't use
 `CODE_SIGNING_ALLOWED=NO`: a fully unsigned simulator build skips the launch storyboard image, so

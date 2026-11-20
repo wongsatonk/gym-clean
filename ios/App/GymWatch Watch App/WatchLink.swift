@@ -3,6 +3,9 @@ import Foundation
 import GymWatchCore
 import WatchConnectivity
 import WatchKit
+#if DEBUG
+import os
+#endif
 
 /// M14 tasks 15 + 18b: the watch end of the link. WatchConnectivity and the UI tick feed
 /// `WatchRemote` (GymWatchCore, XCTested), which decides what to show and what to send; this class
@@ -31,6 +34,10 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var ticker: AnyCancellable?
     private var lastAccess: HealthAccess?
     private let isPreview: Bool
+    #if DEBUG
+    /// Debug builds, simulator round trip only (M14 task 27): the link counts as not reachable.
+    fileprivate var debugLinkOff = false
+    #endif
 
     convenience override init() {
         let backend = HealthWorkoutBackend()
@@ -61,6 +68,9 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
         session.delegate = self
         session.activate()
         ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { [weak self] _ in self?.tick() }
+        #if DEBUG
+        DebugLinkControl.install(self)
+        #endif
     }
 
     // MARK: From the UI and HealthKit
@@ -93,6 +103,13 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func receive(_ wire: [String: Any]) {
+        #if DEBUG
+        if debugLinkOff {
+            WatchTrace.log("dropped (debug link off)", wire)
+            return
+        }
+        WatchTrace.log("in", wire)
+        #endif
         if remote.receive(wire: wire, at: Self.nowMs) { publish() }
     }
 
@@ -106,9 +123,15 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
         send([remote.hello(at: Self.nowMs, healthAccess: access)])
     }
 
-    private func linkChanged() {
+    fileprivate func linkChanged() {
         guard let session else { return }
-        let state: LinkState = session.activationState != .activated ? .inactive : (session.isReachable ? .reachable : .notReachable)
+        let reported: LinkState = session.activationState != .activated ? .inactive : (session.isReachable ? .reachable : .notReachable)
+        #if DEBUG
+        let state: LinkState = debugLinkOff && reported == .reachable ? .notReachable : reported
+        WatchTrace.logger.notice("link \(String(describing: state), privacy: .public), queued taps \(self.remote.pending.count, privacy: .public)")
+        #else
+        let state = reported
+        #endif
         send(remote.setLink(state, at: Self.nowMs, healthAccess: backend.access))
         publish()
     }
@@ -116,12 +139,18 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private func send(_ outgoing: [Outgoing]) {
         guard let session, session.activationState == .activated else { return }
         for o in outgoing {
+            #if DEBUG
+            WatchTrace.log("out \(o.route == .live ? "sendMessage" : "transferUserInfo")", o.message.wire)
+            #endif
             switch o.route {
             case .live:
                 let message = o.message
                 session.sendMessage(message.wire, replyHandler: nil) { [weak self] _ in
                     DispatchQueue.main.async {
                         guard let self else { return }
+                        #if DEBUG
+                        WatchTrace.log("live send failed", message.wire)
+                        #endif
                         self.send(self.remote.liveSendFailed(message))
                     }
                 }
@@ -186,6 +215,67 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
 }
 
 #if DEBUG
+// MARK: Trace (Debug builds only; M14 task 27 simulator round trip)
+
+/// One line per message in or out: kind, event type, id, rev, phase, ack count. No heart-rate
+/// values (only how many samples), nothing else from the session. Debug builds only.
+enum WatchTrace {
+    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "GymWatch", category: "GymWatchTrace")
+
+    static func log(_ what: String, _ wire: [String: Any]) {
+        logger.notice("\(what, privacy: .public) \(summary(wire), privacy: .public)")
+    }
+
+    static func summary(_ wire: [String: Any]) -> String {
+        let kind = wire["kind"] as? String ?? "?"
+        var parts = [kind]
+        if let e = wire["event"] as? [String: Any] {
+            parts.append("\(e["type"] ?? "?") id=\(e["id"] ?? "?") basedOnRev=\(e["basedOnRev"] ?? "?")")
+        }
+        if let s = wire["snapshot"] as? [String: Any] {
+            parts.append("rev=\(s["rev"] ?? "?") phase=\(s["phase"] ?? "?") paused=\(s["paused"] ?? "?")")
+            if let c = s["current"] as? [String: Any] { parts.append("set \(c["setNo"] ?? "?")/\(c["setCount"] ?? "?")") }
+        }
+        if let ids = wire["ids"] as? [Any] { parts.append("ids=\(ids)") }
+        if let samples = wire["samples"] as? [Any] { parts.append("samples=\(samples.count)") }
+        if let access = wire["healthAccess"] { parts.append("healthAccess=\(access)") }
+        return parts.joined(separator: " ")
+    }
+}
+
+/// Debug builds, and only when launched with `-GymWatchDebugLinkControl YES` (the simulator round
+/// trip, M14 task 27; nothing on a watch posts these): two Darwin notifications turn the link off
+/// and on, so the offline queue and its replay over `sendMessage` can be driven in the Simulator,
+/// where taking a paired watch out of range isn't possible. While off, the link reports
+/// `notReachable` (taps go to the persisted queue and a stored transfer, exactly as on a device)
+/// and messages from the phone are dropped.
+///   xcrun simctl spawn <watch id> notifyutil -p <watch bundle id>.debug.linkOff
+///   xcrun simctl spawn <watch id> notifyutil -p <watch bundle id>.debug.linkOn
+enum DebugLinkControl {
+    private static weak var link: WatchLink?
+
+    static func install(_ link: WatchLink) {
+        guard UserDefaults.standard.bool(forKey: "GymWatchDebugLinkControl"),
+              let id = Bundle.main.bundleIdentifier else { return }
+        self.link = link
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        for (suffix, off) in [("debug.linkOff", true), ("debug.linkOn", false)] {
+            let callback: CFNotificationCallback = off
+                ? { _, _, _, _, _ in DispatchQueue.main.async { DebugLinkControl.set(off: true) } }
+                : { _, _, _, _, _ in DispatchQueue.main.async { DebugLinkControl.set(off: false) } }
+            CFNotificationCenterAddObserver(center, nil, callback, "\(id).\(suffix)" as CFString, nil, .deliverImmediately)
+        }
+        WatchTrace.logger.notice("debug link control on")
+    }
+
+    private static func set(off: Bool) {
+        guard let link else { return }
+        link.debugLinkOff = off
+        WatchTrace.logger.notice("debug link \(off ? "OFF" : "ON", privacy: .public)")
+        link.linkChanged()
+    }
+}
+
 // MARK: Screenshots (Debug builds only)
 
 extension WatchLink {

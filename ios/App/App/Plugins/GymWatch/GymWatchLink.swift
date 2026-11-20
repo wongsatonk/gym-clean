@@ -1,6 +1,9 @@
 import Foundation
 import GymWatchBridgeCore
 import WatchConnectivity
+#if DEBUG
+import os
+#endif
 
 /// The compile-time check for M14 task 18b (Decision "M14 task 1 findings" 7): the iPhone WCSession
 /// delegate must handle all three lifecycle callbacks, or iOS can end the app in the background
@@ -82,6 +85,9 @@ final class GymWatchLink: NSObject, WCSessionDelegate, GymWatchSessionLifecycle 
             let st = self.statusNow()
             guard st.installed else { return done(false) }
             var sent = false
+            #if DEBUG
+            PhoneWatchTrace.log("out snapshot (reachable=\(st.reachable))", envelope)
+            #endif
             for route in PhoneEnvelope.snapshotRoutes(reachable: st.reachable) {
                 switch route {
                 case .applicationContext:
@@ -108,6 +114,9 @@ final class GymWatchLink: NSObject, WCSessionDelegate, GymWatchSessionLifecycle 
             guard let self, let s = self.session, let envelope = PhoneEnvelope.ack(ids) else { return done(false) }
             let st = self.statusNow()
             guard st.installed else { return done(false) }
+            #if DEBUG
+            PhoneWatchTrace.log("out ack (reachable=\(st.reachable))", envelope)
+            #endif
             switch PhoneEnvelope.ackRoute(reachable: st.reachable) {
             case .message:
                 s.sendMessage(envelope, replyHandler: nil) { _ in
@@ -124,6 +133,9 @@ final class GymWatchLink: NSObject, WCSessionDelegate, GymWatchSessionLifecycle 
     // MARK: Inbound
 
     private func deliver(_ raw: [String: Any]) {
+        #if DEBUG
+        PhoneWatchTrace.log("in", raw)
+        #endif
         queue.async { [weak self] in
             guard let self, let message = WatchInbound.message(raw) else { return }
             if let h = self.handler { h.message(message) } else { self.inbox.append(message) }
@@ -174,3 +186,32 @@ final class GymWatchLink: NSObject, WCSessionDelegate, GymWatchSessionLifecycle 
         deliver(userInfo)
     }
 }
+
+#if DEBUG
+/// Debug builds only (M14 task 27 simulator round trip): one line per message in or out with its
+/// kind, event type, id, rev and phase. No heart-rate values (only how many samples).
+enum PhoneWatchTrace {
+    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "GymClean", category: "GymWatchTrace")
+
+    static func log(_ what: String, _ wire: [String: Any]) {
+        logger.notice("\(what, privacy: .public) \(summary(wire), privacy: .public)")
+    }
+
+    static func summary(_ wire: [String: Any]) -> String {
+        var parts = [wire["kind"] as? String ?? "?"]
+        if let e = wire["event"] as? [String: Any] {
+            parts.append("\(e["type"] ?? "?") id=\(e["id"] ?? "?") basedOnRev=\(e["basedOnRev"] ?? "?")")
+        }
+        if let s = wire["snapshot"] as? [String: Any] {
+            parts.append("rev=\(s["rev"] ?? "?") phase=\(s["phase"] ?? "?") paused=\(s["paused"] ?? "?")")
+            if let c = s["current"] as? [String: Any] { parts.append("set \(c["setNo"] ?? "?")/\(c["setCount"] ?? "?")") }
+            if let sum = s["summary"] as? [String: Any] { parts.append("summary sets=\(sum["sets"] ?? "?")") }
+            if let st = s["settings"] as? [String: Any] { parts.append("saveToHealth=\(st["saveToHealth"] ?? "?")") }
+        }
+        if let ids = wire["ids"] as? [Any] { parts.append("ids=\(ids)") }
+        if let samples = wire["samples"] as? [Any] { parts.append("samples=\(samples.count)") }
+        if let access = wire["healthAccess"] { parts.append("healthAccess=\(access)") }
+        return parts.joined(separator: " ")
+    }
+}
+#endif

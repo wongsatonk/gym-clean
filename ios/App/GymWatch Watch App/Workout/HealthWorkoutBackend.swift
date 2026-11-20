@@ -68,7 +68,13 @@ final class HealthWorkoutBackend: NSObject, WorkoutBackend {
 
         let startDate = Date()
         session.startActivity(with: startDate)
+        #if DEBUG
+        WatchTrace.logger.notice("workout start (strength training)")
+        #endif
         builder.beginCollection(withStart: startDate) { [weak self] ok, _ in
+            #if DEBUG
+            WatchTrace.logger.notice("workout beginCollection ok=\(ok, privacy: .public)")
+            #endif
             guard !ok else { return }
             DispatchQueue.main.async { self?.failed(session) }
         }
@@ -90,12 +96,23 @@ final class HealthWorkoutBackend: NSObject, WorkoutBackend {
         self.session = nil
         self.builder = nil
         session.end()
+        #if DEBUG
+        WatchTrace.logger.notice("workout end save=\(save, privacy: .public) → \(save ? "finishWorkout" : "discardWorkout", privacy: .public)")
+        #endif
         builder.endCollection(withEnd: Date()) { _, _ in
             if save {
-                builder.finishWorkout { _, _ in _ = session }
+                builder.finishWorkout { workout, error in
+                    _ = session
+                    #if DEBUG
+                    WatchTrace.logger.notice("finishWorkout done saved=\(workout != nil, privacy: .public) error=\(error.map { String(describing: type(of: $0)) } ?? "none", privacy: .public)")
+                    #endif
+                }
             } else {
                 builder.discardWorkout()
                 _ = session
+                #if DEBUG
+                WatchTrace.logger.notice("discardWorkout called")
+                #endif
             }
         }
     }
@@ -104,6 +121,9 @@ final class HealthWorkoutBackend: NSObject, WorkoutBackend {
     /// without a workout record and tell the controller, which keeps the remote going.
     private func failed(_ failing: HKWorkoutSession) {
         guard failing === session else { return }
+        #if DEBUG
+        WatchTrace.logger.notice("workout failed / stopped: remote without heart rate")
+        #endif
         let builder = self.builder
         session = nil
         self.builder = nil
