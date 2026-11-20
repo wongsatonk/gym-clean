@@ -1357,7 +1357,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Pick exercise + label + reps/drifts typed, Start / Stop (frames in memory), preview line (duration, frames), **Save file** → share sheet / download with the guide's filename; Discard. Nothing written to IndexedDB.
   - Done when: render + unit tests (filename, JSON shape = `HeadFrame[]` + meta, nothing persisted); screenshot.
   - Deps: 3, 12.
-- [ ] 23. [main] Version **1.17.0** + configs (after rebasing onto main with 1.16.2).
+- [x] 23. [main] Version **1.17.0** + configs (after rebasing onto main with 1.16.2). **Done 2026-11-20 (package):** package.json/lock 1.17.0; data tests 1089 passed; whats-new + todos e2e green (the Try it test now accepts a Settings sub-screen route, since every 1.17.0 page tries it in Settings → Apple Watch / AirPods: it checks the sub-screen, goes Back, then the Settings tab). The iOS `MARKETING_VERSION`/build in project.pbxproj follow at the next `npm run ios:sync` (left until tasks 15/18b finish editing the project).
   - 2026-11-20: the "rebase onto main" was done as a **merge** of main (1.16.3, incl. 1.16.2) into `m14-wrist-ears` (Decision "M14 watch: build in the simulator"); the version bump to 1.17.0 is still open.
   - Files: package.json (`version` 1.17.0), anything the build needs for the watch target (via ios-engineer's sync script).
   - Done when: `npm run build` shows 1.17.0; `scripts/sync-ios-version.mjs` reports 1.17.0 for the iOS and watch targets; the What's New tour shows the 1.17.0 pages after the 1.16.x ones.
