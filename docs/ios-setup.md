@@ -383,6 +383,20 @@ The simulator doesn't copy the watch app over from the iPhone simulator by itsel
 install. `-GymWatchPreviewDayName` (Debug builds only) fills in the day's name for screenshots until
 the phone link sends it (task 15).
 
+Watch screens without a phone (M14 task 16, Debug builds only; made-up sessions, nothing sent):
+`-GymWatchPreviewScreen <name>` with `idle`, `exercise`, `exercise-warmup`, `exercise-side`,
+`exercise-paused`, `rest`, `rest-paused`, `controls`, `summary`, `not-connected`, `waiting` or
+`explain`; add `-GymWatchPreviewPage controls` (the Controls page), `confirm` (the Skip confirm) or
+`end` (the main page scrolled to its end). The steps go through the real `WatchRemote` and
+`WorkoutController`. `-GymWatchPreviewRealHealth YES` uses real HealthKit instead of the stand-in,
+to see the explain screen → Health sheet order (`explain`) in the watch simulator. The screenshots
+are `docs/screenshots/m14-watch-*-41mm.png` / `-46mm.png` (Series 9 41 mm, Series 11 46 mm).
+
+On the watchOS 27.2 simulator the Health sheet lists write: Active Energy, Workouts, Heart Rate;
+read: Heart Rate, Active Energy, then asks how much past data to share (past 30 days or all, plus
+future data). With everything turned off the session still gets created, then fails to start
+collecting; the watch then stays a remote without heart rate.
+
 This builds ad-hoc signed (`CODE_SIGN_IDENTITY=-`), which needs no Apple ID or team. Don't use
 `CODE_SIGNING_ALLOWED=NO`: a fully unsigned simulator build skips the launch storyboard image, so
 the app opens on about half a second of black instead of the launch mark on #0d0f12. iPhone
@@ -424,7 +438,9 @@ xcodebuild -scheme GymHeadMotionCore -destination 'platform=iOS Simulator,name=i
 ```
 
 Apple Watch link unit tests (M14): the watch app's logic (snapshot decoding, offline one-step
-lookahead, the stored tap queue, haptic cues, heart-rate batches, link state) and the iPhone
+lookahead, the stored tap queue, haptic cues, heart-rate batches, link state, and when the
+workout session starts / pauses / ends with finish or discard and Health access asked once, with a
+fake session) and the iPhone
 plugin's (status, envelopes, lifecycle). Both read the shared wire fixture
 `fixtures/watch/wire-v1.json`, which `src/native/watch.test.ts` also reads, so a change to the
 format must change all three:

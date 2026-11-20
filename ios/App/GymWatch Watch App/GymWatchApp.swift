@@ -2,11 +2,12 @@ import GymWatchCore
 import SwiftUI
 
 /// Gym Clean on Apple Watch (M14). The iPhone app stays the brain: the watch shows what the phone
-/// sends and passes taps back over WatchConnectivity (`WatchLink`, logic in GymWatchCore). No
-/// network request, no rules or thresholds here.
+/// sends and passes taps back over WatchConnectivity (`WatchLink`, logic in GymWatchCore). The
+/// workout session for heart rate follows the phone's session (task 17). No network request, no
+/// rules or thresholds here. Screens: Views/ (`RootView`).
 @main
 struct GymWatchApp: App {
-    @StateObject private var link = WatchLink()
+    @StateObject private var link = GymWatchApp.makeLink()
 
     var body: some Scene {
         WindowGroup {
@@ -14,20 +15,11 @@ struct GymWatchApp: App {
                 .onAppear { link.start() }
         }
     }
-}
 
-/// Picks the screen for the phase. Task 16 replaces `SessionPlaceholderView` with the real
-/// Exercise / Rest / Controls / Summary screens.
-struct RootView: View {
-    @ObservedObject var link: WatchLink
-
-    var body: some View {
-        switch link.screen.phase {
-        case .idle:
-            IdleView(dayName: link.screen.dayName ?? IdleView.launchDayName)
-        case .exercise, .rest, .summary, .waiting:
-            SessionPlaceholderView(screen: link.screen, notConnected: link.showNotConnected,
-                                   willSync: link.willSync, onTap: link.tap)
-        }
+    private static func makeLink() -> WatchLink {
+        #if DEBUG
+        if let preview = WatchLink.preview() { return preview }
+        #endif
+        return WatchLink()
     }
 }

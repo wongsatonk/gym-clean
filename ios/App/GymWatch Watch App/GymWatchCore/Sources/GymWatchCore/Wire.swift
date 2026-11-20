@@ -61,15 +61,19 @@ public enum WorkSide: String, Sendable, Codable {
     case right, left
 }
 
-/// M13b one-sided sets: the side now ("Right arm", made on the phone) and whether it is the first.
+/// M13b one-sided sets: the side now ("Right arm"), the first side's primary button word ("Next
+/// arm" / "Next leg"), both made on the phone, and whether it is the first side. A side without
+/// its button word is left out: the watch never makes up copy.
 public struct SideView: Equatable, Sendable {
     public let now: WorkSide
     public let label: String
+    public let nextButton: String
     public let first: Bool
 
-    public init(now: WorkSide, label: String, first: Bool) {
+    public init(now: WorkSide, label: String, nextButton: String, first: Bool) {
         self.now = now
         self.label = label
+        self.nextButton = nextButton
         self.first = first
     }
 
@@ -77,9 +81,10 @@ public struct SideView: Equatable, Sendable {
         guard let w = wire,
               let now = WireValue.string(w["now"]).flatMap(WorkSide.init(rawValue:)),
               let label = WireValue.string(w["label"]),
+              let nextButton = WireValue.string(w["nextButton"]),
               let first = WireValue.bool(w["first"])
         else { return nil }
-        self.init(now: now, label: label, first: first)
+        self.init(now: now, label: label, nextButton: nextButton, first: first)
     }
 }
 
@@ -134,18 +139,22 @@ public struct WatchNextSet: Equatable, Sendable {
 }
 
 /// Rest end on the phone clock. While paused, `endsAt - sentAt` is the (frozen) time left.
+/// `readyLine`: the phone's "Heart rate back down…" line, present once it fired for this rest
+/// (the watch shows it as sent).
 public struct SnapshotRest: Equatable, Sendable {
     public let endsAt: Double
     public let targetSec: Double
+    public let readyLine: String?
 
-    public init(endsAt: Double, targetSec: Double) {
+    public init(endsAt: Double, targetSec: Double, readyLine: String? = nil) {
         self.endsAt = endsAt
         self.targetSec = targetSec
+        self.readyLine = readyLine
     }
 
     init?(wire: [String: Any]?) {
         guard let endsAt = WireValue.number(wire?["endsAt"]), let target = WireValue.number(wire?["targetSec"]) else { return nil }
-        self.init(endsAt: endsAt, targetSec: target)
+        self.init(endsAt: endsAt, targetSec: target, readyLine: WireValue.string(wire?["readyLine"]))
     }
 }
 

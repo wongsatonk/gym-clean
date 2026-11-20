@@ -34,8 +34,18 @@
 		A7B88E000000000000000003 /* GymWatchBridgeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A7B88E000000000000000023 /* GymWatchBridgeCore */; };
 		A7B88E000000000000000004 /* GymWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B88E000000000000000013 /* GymWatchLink.swift */; };
 		F1A7C4000000000000000005 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000017 /* WatchLink.swift */; };
-		F1A7C4000000000000000006 /* SessionPlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000018 /* SessionPlaceholderView.swift */; };
 		F1A7C4000000000000000007 /* GymWatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = F1A7C4000000000000000061 /* GymWatchCore */; };
+		F1A7C4000000000000000100 /* ControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000200 /* ControlsView.swift */; };
+		F1A7C4000000000000000101 /* ExerciseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000201 /* ExerciseView.swift */; };
+		F1A7C4000000000000000102 /* HealthExplainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000202 /* HealthExplainView.swift */; };
+		F1A7C4000000000000000103 /* PreviewScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000203 /* PreviewScreens.swift */; };
+		F1A7C4000000000000000104 /* RestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000204 /* RestView.swift */; };
+		F1A7C4000000000000000105 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000205 /* RootView.swift */; };
+		F1A7C4000000000000000106 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000206 /* SummaryView.swift */; };
+		F1A7C4000000000000000107 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000207 /* Theme.swift */; };
+		F1A7C4000000000000000108 /* WaitingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000208 /* WaitingView.swift */; };
+		F1A7C4000000000000000109 /* HealthWorkoutBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000209 /* HealthWorkoutBackend.swift */; };
+		F1A7C4000000000000000110 /* PreviewWorkoutBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000210 /* PreviewWorkoutBackend.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -92,7 +102,17 @@
 		A7B88E000000000000000012 /* GymWatchPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymWatchPlugin.swift; sourceTree = "<group>"; };
 		A7B88E000000000000000013 /* GymWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymWatchLink.swift; sourceTree = "<group>"; };
 		F1A7C4000000000000000017 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
-		F1A7C4000000000000000018 /* SessionPlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPlaceholderView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000200 /* ControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlsView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000201 /* ExerciseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000202 /* HealthExplainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthExplainView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000203 /* PreviewScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewScreens.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000204 /* RestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000205 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000206 /* SummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummaryView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000207 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000208 /* WaitingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaitingView.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000209 /* HealthWorkoutBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthWorkoutBackend.swift; sourceTree = "<group>"; };
+		F1A7C4000000000000000210 /* PreviewWorkoutBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewWorkoutBackend.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -219,13 +239,39 @@
 			children = (
 				F1A7C4000000000000000011 /* GymWatchApp.swift */,
 				F1A7C4000000000000000012 /* IdleView.swift */,
-				F1A7C4000000000000000018 /* SessionPlaceholderView.swift */,
+				F1A7C4000000000000000300 /* Views */,
+				F1A7C4000000000000000301 /* Workout */,
 				F1A7C4000000000000000017 /* WatchLink.swift */,
 				F1A7C4000000000000000013 /* Assets.xcassets */,
 				F1A7C4000000000000000014 /* Info.plist */,
 				F1A7C4000000000000000015 /* GymWatch Watch App.entitlements */,
 			);
 			path = "GymWatch Watch App";
+			sourceTree = "<group>";
+		};
+		F1A7C4000000000000000300 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F1A7C4000000000000000200 /* ControlsView.swift */,
+				F1A7C4000000000000000201 /* ExerciseView.swift */,
+				F1A7C4000000000000000202 /* HealthExplainView.swift */,
+				F1A7C4000000000000000203 /* PreviewScreens.swift */,
+				F1A7C4000000000000000204 /* RestView.swift */,
+				F1A7C4000000000000000205 /* RootView.swift */,
+				F1A7C4000000000000000206 /* SummaryView.swift */,
+				F1A7C4000000000000000207 /* Theme.swift */,
+				F1A7C4000000000000000208 /* WaitingView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		F1A7C4000000000000000301 /* Workout */ = {
+			isa = PBXGroup;
+			children = (
+				F1A7C4000000000000000209 /* HealthWorkoutBackend.swift */,
+				F1A7C4000000000000000210 /* PreviewWorkoutBackend.swift */,
+			);
+			path = Workout;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -373,8 +419,18 @@
 			files = (
 				F1A7C4000000000000000001 /* GymWatchApp.swift in Sources */,
 				F1A7C4000000000000000002 /* IdleView.swift in Sources */,
+				F1A7C4000000000000000100 /* ControlsView.swift in Sources */,
+				F1A7C4000000000000000101 /* ExerciseView.swift in Sources */,
+				F1A7C4000000000000000102 /* HealthExplainView.swift in Sources */,
+				F1A7C4000000000000000103 /* PreviewScreens.swift in Sources */,
+				F1A7C4000000000000000104 /* RestView.swift in Sources */,
+				F1A7C4000000000000000105 /* RootView.swift in Sources */,
+				F1A7C4000000000000000106 /* SummaryView.swift in Sources */,
+				F1A7C4000000000000000107 /* Theme.swift in Sources */,
+				F1A7C4000000000000000108 /* WaitingView.swift in Sources */,
+				F1A7C4000000000000000109 /* HealthWorkoutBackend.swift in Sources */,
+				F1A7C4000000000000000110 /* PreviewWorkoutBackend.swift in Sources */,
 				F1A7C4000000000000000005 /* WatchLink.swift in Sources */,
-				F1A7C4000000000000000006 /* SessionPlaceholderView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

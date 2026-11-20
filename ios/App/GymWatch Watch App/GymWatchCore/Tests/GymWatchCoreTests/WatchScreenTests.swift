@@ -105,12 +105,42 @@ final class WatchScreenTests: XCTestCase {
         let after = try XCTUnwrap(screen.after(.nextSide, at: 1000))
         XCTAssertEqual(after.phase, .exercise)
         XCTAssertEqual(after.current?.setNo, 2)
-        XCTAssertEqual(after.current?.side, SideView(now: .left, label: "Left arm", first: false))
+        XCTAssertEqual(after.current?.side, SideView(now: .left, label: "Left arm", nextButton: "Next arm", first: false))
         XCTAssertEqual(after.primaryAction, .setDone)
         XCTAssertNil(after.rest)
         XCTAssertTrue(after.isLocal)
         // The second side's Set done: no lookahead left, so the watch waits for the phone.
         XCTAssertEqual(after.after(.setDone, at: 2000)?.phase, .waiting)
+    }
+
+    func testFirstSideButtonWordComesFromTheSnapshot() throws {
+        let first = WatchScreen(snapshot: try snapshot("exercise, one-sided"), watchMinusPhoneMs: 0)
+        XCTAssertEqual(first.sideButton, "Next arm")
+        let second = try XCTUnwrap(first.after(.nextSide, at: 1))
+        XCTAssertNil(second.sideButton, "second side: Set done, no side button")
+        XCTAssertNil(WatchScreen(snapshot: try snapshot("rest before a warm-up"), watchMinusPhoneMs: 0).sideButton)
+    }
+
+    func testReadyLineShowsOnRestAndGoesWithIt() throws {
+        let rest = WatchScreen(snapshot: try snapshot("rest before a warm-up"), watchMinusPhoneMs: 0)
+        XCTAssertEqual(rest.readyLine, "Heart rate back down. Ready when you are.")
+        XCTAssertEqual(rest.after(.extendRest, at: 1)?.readyLine, rest.readyLine, "+30 s keeps it")
+        XCTAssertEqual(rest.after(.pause, at: 1)?.readyLine, rest.readyLine, "pause keeps it")
+        let started = try XCTUnwrap(rest.after(.startSet, at: 1))
+        XCTAssertNil(started.readyLine, "the set starts: the line belonged to the rest")
+        let nextRest = try XCTUnwrap(started.after(.setDone, at: 2))
+        XCTAssertEqual(nextRest.phase, .rest)
+        XCTAssertNil(nextRest.readyLine, "a new rest starts without it")
+        XCTAssertNil(rest.after(.skipExercise, at: 1)?.readyLine)
+        XCTAssertNil(WatchScreen(snapshot: try snapshot("exercise, one-sided"), watchMinusPhoneMs: 0).readyLine)
+        XCTAssertNil(WatchScreen(snapshot: try snapshot("paused rest"), watchMinusPhoneMs: 0).readyLine)
+    }
+
+    func testReadyLineOnlyOnARestSnapshot() throws {
+        let s = try snapshot("exercise, one-sided") {
+            $0["rest"] = ["endsAt": 1, "targetSec": 60, "readyLine": "Heart rate back down. Ready when you are."]
+        }
+        XCTAssertNil(WatchScreen(snapshot: s, watchMinusPhoneMs: 0).readyLine)
     }
 
     func testOfflineRestFromASnapshotThenSetDoneUsesItsLookahead() throws {

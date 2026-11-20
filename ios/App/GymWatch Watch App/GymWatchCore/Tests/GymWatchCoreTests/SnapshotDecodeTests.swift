@@ -38,17 +38,18 @@ final class SnapshotDecodeTests: XCTestCase {
         XCTAssertFalse(cur.warmup)
         XCTAssertEqual(cur.repsText, "8–12 reps")
         XCTAssertEqual(cur.weightText, "22.5 kg")
-        XCTAssertEqual(cur.side, SideView(now: .right, label: "Right arm", first: true))
+        XCTAssertEqual(cur.side, SideView(now: .right, label: "Right arm", nextButton: "Next arm", first: true))
         let next = try XCTUnwrap(s.next)
         XCTAssertEqual(next.restSec, 0)
-        XCTAssertEqual(next.view.side, SideView(now: .left, label: "Left arm", first: false))
+        XCTAssertEqual(next.view.side, SideView(now: .left, label: "Left arm", nextButton: "Next arm", first: false))
         XCTAssertEqual(s.settings, SnapshotSettings(hrInApp: true, recoveryHint: false, saveToHealth: true))
     }
 
     func testRestWarmupAndLookahead() throws {
         let s = try XCTUnwrap(WatchSnapshot(wire: try WireFixture.snapshotWire(named: "rest before a warm-up")))
         XCTAssertEqual(s.phase, .rest)
-        XCTAssertEqual(s.rest, SnapshotRest(endsAt: 1_763_600_180_000, targetSec: 90))
+        XCTAssertEqual(s.rest, SnapshotRest(endsAt: 1_763_600_180_000, targetSec: 90,
+                                            readyLine: "Heart rate back down. Ready when you are."))
         XCTAssertEqual(s.current?.warmup, true)
         XCTAssertNil(s.current?.side)
         XCTAssertEqual(s.next?.restSec, 120)
@@ -59,8 +60,30 @@ final class SnapshotDecodeTests: XCTestCase {
     func testPausedRestWithoutNext() throws {
         let s = try XCTUnwrap(WatchSnapshot(wire: try WireFixture.snapshotWire(named: "paused rest")))
         XCTAssertTrue(s.paused)
+        XCTAssertNil(s.rest?.readyLine, "the back-down line comes only once the phone showed it")
         XCTAssertNil(s.next)
         XCTAssertEqual(s.rest?.targetSec, 60)
+    }
+
+    func testSideWithoutItsButtonWordIsLeftOut() throws {
+        // The watch never makes up the first side's button word ("Next arm" / "Next leg").
+        var wire = try WireFixture.snapshotWire(named: "exercise, one-sided")
+        wire["current"] = ["name": "Row", "setNo": 1, "setCount": 3, "repsText": "8 reps", "weightText": "20 kg",
+                           "side": ["now": "right", "label": "Right arm", "first": true]]
+        let s = try XCTUnwrap(WatchSnapshot(wire: wire))
+        XCTAssertNotNil(s.current)
+        XCTAssertNil(s.current?.side)
+    }
+
+    func testLegWordAndAnEmptyReadyLineAreTakenAsSent() throws {
+        var wire = try WireFixture.snapshotWire(named: "rest before a warm-up")
+        wire["current"] = ["name": "Seated One-Leg Calf Raise", "setNo": 1, "setCount": 2, "repsText": "12 reps",
+                           "weightText": "10 kg", "side": ["now": "left", "label": "Left leg", "nextButton": "Next leg", "first": true]]
+        wire["rest"] = ["endsAt": 1_763_600_180_000, "targetSec": 90, "readyLine": ""]
+        let s = try XCTUnwrap(WatchSnapshot(wire: wire))
+        XCTAssertEqual(s.current?.side?.nextButton, "Next leg")
+        XCTAssertNil(s.rest?.readyLine, "an empty line is no line")
+        XCTAssertEqual(s.rest?.targetSec, 90)
     }
 
     func testSummaryWithoutHeartRate() throws {

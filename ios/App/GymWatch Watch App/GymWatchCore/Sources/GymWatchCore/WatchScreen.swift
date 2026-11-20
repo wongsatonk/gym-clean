@@ -43,6 +43,8 @@ public struct WatchScreen: Equatable, Sendable {
     /// "the day ends here".
     public var lookaheadKnown: Bool
     public var rest: RestCountdown?
+    /// Rest only: the phone's back-down line for this rest, shown as sent.
+    public var readyLine: String?
     public var summary: SnapshotSummary?
     public var settings: SnapshotSettings
     /// True after an offline step; the next snapshot replaces it.
@@ -50,11 +52,11 @@ public struct WatchScreen: Equatable, Sendable {
 
     public static let idle = WatchScreen(
         phase: .idle, sessionId: nil, paused: false, dayName: nil, current: nil, next: nil,
-        lookaheadKnown: true, rest: nil, summary: nil, settings: .defaults, isLocal: false)
+        lookaheadKnown: true, rest: nil, readyLine: nil, summary: nil, settings: .defaults, isLocal: false)
 
     public init(phase: ScreenPhase, sessionId: String?, paused: Bool, dayName: String?, current: WatchSetView?,
-                next: WatchNextSet?, lookaheadKnown: Bool, rest: RestCountdown?, summary: SnapshotSummary?,
-                settings: SnapshotSettings, isLocal: Bool) {
+                next: WatchNextSet?, lookaheadKnown: Bool, rest: RestCountdown?, readyLine: String? = nil,
+                summary: SnapshotSummary?, settings: SnapshotSettings, isLocal: Bool) {
         self.phase = phase
         self.sessionId = sessionId
         self.paused = paused
@@ -63,6 +65,7 @@ public struct WatchScreen: Equatable, Sendable {
         self.next = next
         self.lookaheadKnown = lookaheadKnown
         self.rest = rest
+        self.readyLine = readyLine
         self.summary = summary
         self.settings = settings
         self.isLocal = isLocal
@@ -83,10 +86,17 @@ public struct WatchScreen: Equatable, Sendable {
                 targetSec: r.targetSec)
         }
         self.init(phase: phase, sessionId: s.sessionId, paused: s.paused, dayName: s.dayName, current: s.current,
-                  next: s.next, lookaheadKnown: true, rest: rest, summary: s.summary, settings: s.settings, isLocal: false)
+                  next: s.next, lookaheadKnown: true, rest: rest, readyLine: rest == nil ? nil : s.rest?.readyLine,
+                  summary: s.summary, settings: s.settings, isLocal: false)
     }
 
     private var onFirstSide: Bool { current?.side?.first == true }
+
+    /// The first side's button word from the phone ("Next arm" / "Next leg"); nil when the primary
+    /// action is not Next side.
+    public var sideButton: String? {
+        onFirstSide ? current?.side?.nextButton : nil
+    }
 
     /// The big button: Set done, or Next arm/leg on a first side; Start now on rest; Resume when paused.
     public var primaryAction: WatchEventType? {
@@ -121,6 +131,7 @@ public struct WatchScreen: Equatable, Sendable {
         s.isLocal = true
         switch type {
         case .setDone:
+            s.readyLine = nil
             if let n = next {
                 s.phase = .rest
                 s.current = n.view
@@ -145,6 +156,7 @@ public struct WatchScreen: Equatable, Sendable {
         case .startSet:
             s.phase = .exercise
             s.rest = nil
+            s.readyLine = nil
         case .extendRest:
             if var r = s.rest {
                 if case let .running(endsAt) = r.clock { r.clock = .running(endsAt: endsAt + WatchWire.extendRestSec * 1000) }
@@ -169,6 +181,7 @@ public struct WatchScreen: Equatable, Sendable {
         next = nil
         lookaheadKnown = false
         rest = nil
+        readyLine = nil
     }
 }
 
