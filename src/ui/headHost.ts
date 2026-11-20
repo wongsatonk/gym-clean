@@ -118,7 +118,15 @@ export function createHeadHost(d: HeadHostDeps): HeadHost {
       neck: Boolean(rule.neck),
       reps: 0,
     };
-    void motion.start().catch(d.logError);
+    // Only with Motion access already granted: the prompt belongs after the why page (Settings →
+    // AirPods), never mid-set. A 'headMotion' row restored from another phone's backup can say
+    // on while this phone was never asked.
+    const m = motion;
+    const mine = set;
+    void m
+      .authorization()
+      .then((a) => (a === 'granted' && set === mine ? m.start() : undefined))
+      .catch(d.logError);
   }
 
   /**

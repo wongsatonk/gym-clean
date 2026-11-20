@@ -191,6 +191,20 @@ test('AirPods off (the default): a head-rule set never starts head motion', asyn
   expect(s.prompts).toBe(0);
 });
 
+test('AirPods on from a restored backup, motion never answered on this phone: no prompt mid-set, no start', async ({
+  page,
+}) => {
+  // The 'headMotion' row is backed up; restored onto a phone where Motion was never asked.
+  await openApp(page, ALL_ON, { authorization: 'prompt' });
+  await startDay(page, 'Push A', 'Dumbbell Bench Press');
+  await skipTo(page, 2, 'Seated Dumbbell Press');
+  await page.clock.runFor(2_000);
+  const s = await headState(page);
+  expect(s.prompts).toBe(0);
+  expect(s.calls).not.toContain('start');
+  expect(s.calls).not.toContain('requestAccess');
+});
+
 test('Practice (no workout) never starts head motion, even with AirPods on', async ({ page }) => {
   test.setTimeout(60_000);
   await openApp(page, ALL_ON);

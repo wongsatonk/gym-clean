@@ -133,6 +133,7 @@ export function createWatchHost(d: WatchHostDeps): WatchHost {
     if (s && s.sessionId !== bufferSession) {
       bufferSession = s.sessionId;
       buffer = [];
+      hrBySet.clear(); // per-set summaries of the last session only
       fired = false;
       firedKey = '';
     }

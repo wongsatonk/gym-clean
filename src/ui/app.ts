@@ -1765,6 +1765,9 @@ export function mountApp(root: HTMLElement): void {
   /** Weeks of history loaded for the streak (generous: the streak stops at the first gap). */
   const STATS_WEEKS = 26;
 
+  /** The last "up next" day Today worked out (the watch's idle screen names it too). */
+  let lastUpNextDayId: string | null = null;
+
   async function loadUpNext(): Promise<void> {
     let upNext: string | null;
     try {
@@ -1778,6 +1781,7 @@ export function mountApp(root: HTMLElement): void {
       upNext = null;
     }
     upNext ??= planDays()[0]?.id ?? null; // never leave Start disabled
+    lastUpNextDayId = upNext;
     if (view.screen !== 'today') return;
     view = { screen: 'today', upNextDayId: upNext, stats: null };
     render();
@@ -3131,10 +3135,12 @@ export function mountApp(root: HTMLElement): void {
     now: () => now(),
     unit: () => unit,
     exerciseName,
-    // Today's "up next" day when Today knows it (what Today shows), else today's planned day.
+    // Today's "up next" day once Today has worked it out (what Today shows), from any screen;
+    // else today's planned day.
     dayName: () => {
-      const upNextId = view.screen === 'today' ? view.upNextDayId : null;
-      const upNext = upNextId ? planDays().find((d) => d.id === upNextId)?.name : undefined;
+      const upNext = lastUpNextDayId
+        ? planDays().find((d) => d.id === lastUpNextDayId)?.name
+        : undefined;
       if (upNext) return upNext;
       return trainer ? (effDay(trainer, todayDate()).day?.name ?? undefined) : undefined;
     },
