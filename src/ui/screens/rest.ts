@@ -33,12 +33,15 @@
 // M14 task 20: the watch strip (`[data-watch-strip]`, src/ui/watch/hrLine.ts) under +30 s:
 // "Heart rate 128 bpm", the ready line and the "Watch" / "Watch offline" chip. Props `hrLine` /
 // `watch` for the first render, `setWatch()` in place after that; hidden without them.
+// M13d task 40g (styling only): Start set is the main round-button pill, +30 s a secondary pill
+// in its place (≥ its 1.16.2 box); no press motion (midset.css).
 import { formatRest } from '../../core/format';
 import type { SetEffort } from '../../core/types';
 import { exerciseById } from '../../data/catalog';
 import { bodyMapSvg, pickView } from '../bodyMap';
 import { h } from '../dom';
 import { icon } from '../icons';
+import { midPill } from '../midsetButtons';
 import { ringFill } from '../motion';
 import { moodClass } from '../tokens';
 import { workoutTopBar } from '../topBar';
@@ -417,18 +420,14 @@ export function restScreen(p: RestProps, a: RestActions): RestView {
   }
   update(p.remainingMs, p.targetMs);
 
-  const extend = h(
-    'button',
-    {
-      type: 'button',
-      class: 'rest-extend',
-      'aria-label': '+30 s, add 30 seconds of rest',
-      'data-rest-extend': true,
-      onclick: a.onExtend,
-    },
-    icon('timer', 'md'),
-    '+30 s',
-  );
+  const extend = midPill({
+    icon: 'timer',
+    label: '+30 s',
+    ariaLabel: '+30 s, add 30 seconds of rest',
+    class: 'rest-extend-pill',
+    hooks: { 'data-rest-extend': true },
+    onClick: () => a.onExtend(),
+  });
 
   const strip = createWatchStrip({ hrLine: p.hrLine, watch: p.watch });
 
@@ -525,12 +524,13 @@ export function restScreen(p: RestProps, a: RestActions): RestView {
     h(
       'div',
       { class: 'sticky-bottom' },
-      h(
-        'button',
-        { type: 'button', class: 'primary-btn cta-btn', onclick: a.onStartSet },
-        icon('play', 'lg'),
-        'Start set',
-      ),
+      midPill({
+        icon: 'play',
+        label: 'Start set',
+        variant: 'main',
+        wide: true,
+        onClick: () => a.onStartSet(),
+      }),
     ),
   );
   return { el, update, dispose: () => watch?.stop(), setWatch: strip.set };

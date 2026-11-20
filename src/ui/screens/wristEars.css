@@ -15,7 +15,7 @@
   align-items: flex-start;
   gap: 8px;
   font-size: var(--fs-body);
-  line-height: 1.35;
+  line-height: var(--lh-text);
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -70,7 +70,7 @@
   margin: 0;
   padding: 0 4px;
   font-size: var(--fs-body);
-  line-height: 1.35;
+  line-height: var(--lh-text);
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
@@ -94,7 +94,7 @@
   margin: 0;
   font-size: var(--fs-body);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: var(--lh-text);
   overflow-wrap: anywhere;
 }
 

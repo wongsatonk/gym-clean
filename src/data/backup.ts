@@ -36,6 +36,10 @@
  * Wrist and ears (M14): sets carry the optional per-set `hr` (watch heart rate summary) and
  * `head` (AirPods numbers), backed up like the rest of the set and checked field by field; raw
  * samples and frames are never stored. The settings rows 'watch' and 'headMotion' ride along.
+ *
+ * Units and text size (M13d): the settings rows 'lengthUnit' and 'textSize' are plain rows (backed
+ * up and restored like 'unit'). A file from before 1.16.3 has neither: after its restore the
+ * length unit follows the restored weight unit and the text size is 'standard'.
  */
 import Dexie from 'dexie';
 import type { GymDb } from './db';
