@@ -15,21 +15,30 @@
 //   3. signing from ios/App/Signing.local.xcconfig (copied in from another checkout of this repo if
 //      this one has none; it is gitignored)
 //   4. xcodebuild for the device, -allowProvisioningUpdates
-//   5. check-native-bundle.mjs --app on the built App.app
-//   6. xcrun devicectl device install app
+//   5. check-native-bundle.mjs --app on the built App.app, incl. the embedded Apple Watch app
+//      (Watch/GymWatch Watch App.app: same version/build, and the same GymSourceTree stamp, which
+//      this script passes to xcodebuild so both apps prove they were built from this commit)
+//   6. xcrun devicectl device install app (the watch app rides inside it; a paired watch gets it
+//      from the iPhone's Watch app)
 // Nothing here prints the team id or bundle id from the signing file.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPlist } from './check-native-bundle.mjs';
+import { WATCH, readPlist } from './check-native-bundle.mjs';
 
 export const SIGNING = 'ios/App/Signing.local.xcconfig';
 const PROJECT = 'ios/App/App.xcodeproj';
 const DERIVED = 'ios/DerivedData/ios-install';
 const PLACEHOLDER_TEAMS = new Set(['ABCDE12345']);
 const PLACEHOLDER_IDS = new Set(['com.yourname.gymclean', 'com.example.gymclean']);
+
+/** The GymSourceTree stamp both apps carry: the commit, marked when built from a dirty tree. */
+export function sourceTree(sha, dirty) {
+  if (!/^[0-9a-f]{7,40}$/.test(sha ?? '')) return dirty ? 'unknown-dirty' : 'unknown';
+  return dirty ? `${sha}-dirty` : sha;
+}
 
 export function parseArgs(argv) {
   const opts = { device: undefined, dryRun: false, allowDirty: false, configuration: 'Debug' };
@@ -170,12 +179,14 @@ function listDevices(root) {
 export function main(argv, root = fileURLToPath(new URL('..', import.meta.url))) {
   const opts = parseArgs(argv);
   const sha = git(root, ['rev-parse', '--short', 'HEAD']) || 'unknown';
+  const fullSha = git(root, ['rev-parse', 'HEAD']);
   if (!opts.allowDirty) refuseIfDirty(root, 'Before syncing');
 
   // 2. sync + bundle gate (ios:sync ends with ios:check)
   run('npm', ['run', 'ios:sync'], { root });
   if (!opts.allowDirty) refuseIfDirty(root, 'After npm run ios:sync (it changed tracked files)');
   const dirty = dirtyFiles(root).length > 0;
+  const tree = sourceTree(fullSha, dirty);
 
   // 3. device
   let device = null;
@@ -206,6 +217,7 @@ export function main(argv, root = fileURLToPath(new URL('..', import.meta.url)))
     '-derivedDataPath',
     DERIVED,
     '-quiet',
+    `GYM_SOURCE_TREE=${tree}`,
   ];
   if (opts.dryRun) {
     // Unsigned: no signing file needed and no profile created on the Apple account.
@@ -215,18 +227,27 @@ export function main(argv, root = fileURLToPath(new URL('..', import.meta.url)))
     xcodeArgs.push('-destination', `id=${device.udid ?? device.id}`, '-allowProvisioningUpdates');
   }
   const app = join(root, DERIVED, `Build/Products/${opts.configuration}-iphoneos/App.app`);
-  // A fresh product, so files from an earlier build (e.g. a web-mode sw.js) can't linger in it.
+  // Fresh products, so files from an earlier build (e.g. a web-mode sw.js, or an older watch app)
+  // can't linger in them.
   rmSync(app, { recursive: true, force: true });
+  rmSync(join(root, DERIVED, `Build/Products/${opts.configuration}-watchos/${WATCH.app}`), {
+    recursive: true,
+    force: true,
+  });
   run('xcodebuild', [...xcodeArgs, 'build'], { root });
   if (!existsSync(app)) throw new Stop(`xcodebuild finished but ${app} is missing`);
 
   // 5. the same gate on the built app
-  run(process.execPath, [join(root, 'scripts/check-native-bundle.mjs'), '--app', app], { root });
+  run(
+    process.execPath,
+    [join(root, 'scripts/check-native-bundle.mjs'), '--app', app, '--tree', tree],
+    { root },
+  );
 
   const plist = readPlist(join(app, 'Info.plist'));
   const what =
-    `Gym Clean ${plist.CFBundleShortVersionString} (build ${plist.CFBundleVersion}), ` +
-    `git ${sha}${dirty ? ' + uncommitted changes' : ''}, ${opts.configuration}`;
+    `Gym Clean ${plist.CFBundleShortVersionString} (build ${plist.CFBundleVersion}, ` +
+    `with the Apple Watch app), git ${sha}${dirty ? ' + uncommitted changes' : ''}, ${opts.configuration}`;
 
   // 6. install
   if (opts.dryRun) {

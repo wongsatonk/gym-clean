@@ -61,6 +61,14 @@ These two values are personal, and the repo is public, so they live in a file th
      The team id is the `OU=` value.
 3. Check that git doesn't see it: `git status` must **not** list `Signing.local.xcconfig`.
 
+**The Apple Watch app (M14, 1.17.0)** is a second target, `GymWatch Watch App`, embedded in the
+iPhone app. You set nothing extra for it: `ios/App/SigningWatch.xcconfig` takes your bundle id and
+team from the same files and makes the watch id `<your id>.watchkitapp` (its
+`WKCompanionAppBundleIdentifier` is your id). The first `npm run ios:install` after it lands
+registers that id on your team as one more App ID (of the free 10 per 7 days), with HealthKit.
+Installing on a watch, Developer Mode on the watch and the rest come in the watch section (M14
+task 19).
+
 **Don't choose a Team in Xcode's "Signing & Capabilities" tab.** Xcode would write your team id into
 `project.pbxproj`, which is committed. If it ever happens, undo it with
 `git checkout ios/App/App.xcodeproj/project.pbxproj`. Leave "Automatically manage signing" on.
@@ -103,7 +111,11 @@ and the pose model are in the bundle and the right size (1.14.0 shipped without 
 camera couldn't load its pose model), the bundled JavaScript and the Xcode version both say the
 package.json version, Info.plist has a usage string for every permission the code asks for, the appId
 is right and nothing loads from the network, and every plugin (GymBrain, GymSpeech, GymHealth,
-Haptics, Local Notifications) is registered.
+Haptics, Local Notifications) is registered. Since M14 it also checks the Apple Watch app: its Xcode
+target (watchOS 26.0, embedded in the iPhone app, same version and build number), its Info.plist
+(companion id, both Health strings, the `workout-processing` background mode), and on the built app
+that `Watch/GymWatch Watch App.app` is there with the same version, build and `GymSourceTree` stamp
+as the iPhone app (`ios:install` stamps both with the git commit, so a stale watch app can't slip in).
 
 **After every install:** open Gym Clean → **Settings → Self-check** (1.15.0 and later) and expect every
 line ✓. Anything else: don't train with that build; tell Claude what the line says.
@@ -347,9 +359,29 @@ Report each line as pass / fail plus anything odd:
 
 ```
 npm run ios:sync
-xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator \
+xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' \
   -configuration Debug CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
 ```
+
+**Use `-destination`, not `-sdk iphonesimulator`** (since M14): `-sdk` forces the iPhone SDK onto
+every target, so the embedded watch app fails ("AppIcon did not have any applicable content", link
+errors). With `-destination` Xcode builds the watch app for the watch simulator and embeds it in
+`App.app/Watch/`.
+
+Watch simulator (M14): pair a watch simulator with an iPhone simulator once
+(`xcrun simctl pair <watch id> <iPhone id>`), boot both, install the iPhone app, then the watch app
+from inside it, and launch it:
+
+```
+xcrun simctl install <iPhone id> <…>/Debug-iphonesimulator/App.app
+xcrun simctl install <watch id> "<…>/Debug-iphonesimulator/App.app/Watch/GymWatch Watch App.app"
+xcrun simctl launch <watch id> <your id>.watchkitapp -GymWatchPreviewDayName "Push A"
+xcrun simctl io <watch id> screenshot watch.png
+```
+
+The simulator doesn't copy the watch app over from the iPhone simulator by itself, hence the second
+install. `-GymWatchPreviewDayName` (Debug builds only) fills in the day's name for screenshots until
+the phone link sends it (task 15).
 
 This builds ad-hoc signed (`CODE_SIGN_IDENTITY=-`), which needs no Apple ID or team. Don't use
 `CODE_SIGNING_ALLOWED=NO`: a fully unsigned simulator build skips the launch storyboard image, so

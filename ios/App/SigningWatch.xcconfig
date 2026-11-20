@@ -1,0 +1,14 @@
+// Gym Clean: signing settings for the GymWatch Watch App target (M14). Its Debug and Release
+// configurations use this file as their base.
+//
+// The watch app's bundle id is always the iPhone app's id + ".watchkitapp", and its companion id
+// (WKCompanionAppBundleIdentifier) is the iPhone app's id. Both come from Signing.xcconfig and your
+// gitignored Signing.local.xcconfig, so there is nothing extra to fill in for the watch.
+// Steps: docs/ios-setup.md.
+
+#include "Signing.xcconfig"
+
+// $(inherited) here is the iPhone app's id from the files included above.
+PRODUCT_BUNDLE_IDENTIFIER = $(inherited).watchkitapp
+// The same id without the last ".watchkitapp" part (the :base operator drops the last suffix).
+GYM_COMPANION_BUNDLE_ID = $(PRODUCT_BUNDLE_IDENTIFIER:base)

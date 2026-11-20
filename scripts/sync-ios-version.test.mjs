@@ -105,6 +105,81 @@ describe('syncIosVersion', () => {
   });
 });
 
+/** Two targets (iPhone app + embedded watch app), two configurations each (M14 task 14). */
+const pbx2 = (app, watch) => `${pbx(app.marketing, app.build)}
+		CCC /* Debug */ = {
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = ${watch.build};
+				INFOPLIST_FILE = "GymWatch Watch App/Info.plist";
+				MARKETING_VERSION = ${watch.marketing};
+				SDKROOT = watchos;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		DDD /* Release */ = {
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = ${watch.build};
+				MARKETING_VERSION = ${watch.marketing};
+				SDKROOT = watchos;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+`;
+
+describe('two targets: iPhone app + watch app', () => {
+  it('writes the same version and build to both targets', () => {
+    const r = syncIosVersion(pbx2({ marketing: '1.0', build: 1 }, { marketing: '1.0', build: 1 }), {
+      version: '1.17.0',
+      commitCount: 480,
+    });
+    assert.deepEqual(readIosVersion(r.text), { marketing: ['1.17.0'], builds: [480] });
+    assert.equal(
+      r.text,
+      pbx2({ marketing: '1.17.0', build: 480 }, { marketing: '1.17.0', build: 480 }),
+    );
+    assert.equal((r.text.match(/MARKETING_VERSION = 1\.17\.0;/g) ?? []).length, 4);
+    assert.equal((r.text.match(/CURRENT_PROJECT_VERSION = 480;/g) ?? []).length, 4);
+  });
+  it('pulls a watch target that lags behind up to the iPhone app, never lowering the build', () => {
+    const lagging = pbx2({ marketing: '1.17.0', build: 480 }, { marketing: '1.16.3', build: 478 });
+    assert.deepEqual(readIosVersion(lagging).marketing, ['1.17.0', '1.16.3']);
+    const r = syncIosVersion(lagging, { version: '1.17.0', commitCount: 300 });
+    assert.deepEqual(readIosVersion(r.text), { marketing: ['1.17.0'], builds: [481] });
+  });
+  it('leaves everything else in the watch target alone', () => {
+    const r = syncIosVersion(pbx2({ marketing: '1.0', build: 1 }, { marketing: '1.0', build: 1 }), {
+      version: '1.17.0',
+      commitCount: 2,
+    });
+    assert.match(r.text, /WATCHOS_DEPLOYMENT_TARGET = 26\.0;/);
+    assert.match(r.text, /INFOPLIST_FILE = "GymWatch Watch App\/Info\.plist";/);
+  });
+  it('--check fails when only the watch target differs', () => {
+    const root = join(tmp, 'repo2');
+    mkdirSync(join(root, 'ios/App/App.xcodeproj'), { recursive: true });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '1.17.0' }));
+    writeFileSync(
+      join(root, 'ios/App/App.xcodeproj/project.pbxproj'),
+      pbx2({ marketing: '1.17.0', build: 480 }, { marketing: '1.16.3', build: 478 }),
+    );
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', root, '--check'], {
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /1\.17\.0, 1\.16\.3/);
+  });
+  it('the real project has both targets on one version and build', () => {
+    const text = readFileSync(join(ROOT, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
+    assert.ok((text.match(/\bMARKETING_VERSION = /g) ?? []).length >= 4, 'iPhone + watch configs');
+    assert.match(text, /name = "GymWatch Watch App";/);
+    const v = readIosVersion(text);
+    assert.equal(v.marketing.length, 1);
+    assert.equal(v.builds.length, 1);
+  });
+});
+
 describe('CLI', () => {
   const root = join(tmp, 'repo');
   const file = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
