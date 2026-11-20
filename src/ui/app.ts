@@ -1781,6 +1781,7 @@ export function mountApp(root: HTMLElement): void {
     if (view.screen !== 'today') return;
     view = { screen: 'today', upNextDayId: upNext, stats: null };
     render();
+    watchHost.sessionChanged(null); // M14: the watch's idle screen names the same next day
     // The tiles load separately, so a failed history query never blocks Start.
     try {
       const t = now();
@@ -3130,7 +3131,13 @@ export function mountApp(root: HTMLElement): void {
     now: () => now(),
     unit: () => unit,
     exerciseName,
-    dayName: () => (trainer ? (effDay(trainer, todayDate()).day?.name ?? undefined) : undefined),
+    // Today's "up next" day when Today knows it (what Today shows), else today's planned day.
+    dayName: () => {
+      const upNextId = view.screen === 'today' ? view.upNextDayId : null;
+      const upNext = upNextId ? planDays().find((d) => d.id === upNextId)?.name : undefined;
+      if (upNext) return upNext;
+      return trainer ? (effDay(trainer, todayDate()).day?.name ?? undefined) : undefined;
+    },
     // The Summary too: the watch shows sets, time and average heart rate until you leave it.
     session: () => (view.screen === 'session' ? view.s : null),
     dispatch: (e) => dispatch(e),

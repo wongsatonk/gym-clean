@@ -358,6 +358,21 @@ test('End workout → the watch gets the Summary snapshot with sets and the aver
   await endWorkout(page);
   await expect.poll(async () => (await lastSnap(page)).phase, { timeout: 3_000 }).toBe('summary');
   expect((await lastSnap(page)).summary).toMatchObject({ sets: 2, avgBpm: 125 });
+
+  // Done → Today: the watch's idle screen names Today's next day, not the one just finished
+  // (task 27 found the idle snapshot went out before Today reloaded "up next").
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('[data-cal]').first()).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const snap = await lastSnap(page);
+        return snap.phase === 'idle' ? snap.dayName : 'not idle';
+      },
+      { timeout: 3_000 },
+    )
+    .not.toMatch(/^(Push A|not idle)$/);
+  expect((await lastSnap(page)).dayName).toBeTruthy();
 });
 
 test('Settings → Apple Watch: denied Health access line; Save to Health explain → on in the next snapshot, off again; "Either way…" both ways; heart rate off hides Ready hint and Say it', async ({
