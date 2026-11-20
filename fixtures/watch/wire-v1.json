@@ -1,0 +1,380 @@
+{
+  "format": "gym-clean-watch-wire",
+  "v": 1,
+  "about": "M14 tasks 15 + 18b: the phone <-> watch wire format, made-up data. Read by src/native/watch.test.ts (TypeScript side), GymWatchCore tests (watch side) and GymWatchBridgeCore tests (iPhone plugin side). Change all three together.",
+  "extendRestSec": 30,
+  "snapshots": [
+    {
+      "name": "idle, no session (sessionId null is stripped on the wire)",
+      "ts": {
+        "v": 1,
+        "rev": 1763600000000,
+        "sentAt": 1763600000500,
+        "sessionId": null,
+        "phase": "idle",
+        "paused": false,
+        "dayName": "Push A",
+        "settings": { "hrInApp": true, "recoveryHint": true, "saveToHealth": false }
+      },
+      "wire": {
+        "v": 1,
+        "rev": 1763600000000,
+        "sentAt": 1763600000500,
+        "phase": "idle",
+        "paused": false,
+        "dayName": "Push A",
+        "settings": { "hrInApp": true, "recoveryHint": true, "saveToHealth": false }
+      }
+    },
+    {
+      "name": "exercise, one-sided first side, lookahead = second side, plus a field from a later version",
+      "ts": {
+        "v": 1,
+        "rev": 1763600000007,
+        "sentAt": 1763600060000,
+        "sessionId": "s-made-up-1",
+        "phase": "exercise",
+        "paused": false,
+        "dayName": "Pull B",
+        "current": {
+          "name": "One-Arm Dumbbell Row",
+          "setNo": 2,
+          "setCount": 3,
+          "repsText": "8–12 reps",
+          "weightText": "22.5 kg",
+          "side": { "now": "right", "label": "Right arm", "nextButton": "Next arm", "first": true }
+        },
+        "next": {
+          "name": "One-Arm Dumbbell Row",
+          "setNo": 2,
+          "setCount": 3,
+          "repsText": "8–12 reps",
+          "weightText": "22.5 kg",
+          "side": { "now": "left", "label": "Left arm", "nextButton": "Next arm", "first": false },
+          "restSec": 0
+        },
+        "settings": { "hrInApp": true, "recoveryHint": false, "saveToHealth": true },
+        "futureField": { "anything": [1, 2, 3] }
+      },
+      "wire": {
+        "v": 1,
+        "rev": 1763600000007,
+        "sentAt": 1763600060000,
+        "sessionId": "s-made-up-1",
+        "phase": "exercise",
+        "paused": false,
+        "dayName": "Pull B",
+        "current": {
+          "name": "One-Arm Dumbbell Row",
+          "setNo": 2,
+          "setCount": 3,
+          "repsText": "8–12 reps",
+          "weightText": "22.5 kg",
+          "side": { "now": "right", "label": "Right arm", "nextButton": "Next arm", "first": true }
+        },
+        "next": {
+          "name": "One-Arm Dumbbell Row",
+          "setNo": 2,
+          "setCount": 3,
+          "repsText": "8–12 reps",
+          "weightText": "22.5 kg",
+          "side": { "now": "left", "label": "Left arm", "nextButton": "Next arm", "first": false },
+          "restSec": 0
+        },
+        "settings": { "hrInApp": true, "recoveryHint": false, "saveToHealth": true },
+        "futureField": { "anything": [1, 2, 3] }
+      }
+    },
+    {
+      "name": "rest before a warm-up set, lookahead after it",
+      "ts": {
+        "v": 1,
+        "rev": 1763600000012,
+        "sentAt": 1763600120000,
+        "sessionId": "s-made-up-1",
+        "phase": "rest",
+        "paused": false,
+        "dayName": "Pull B",
+        "current": {
+          "name": "Barbell Deadlift",
+          "setNo": 1,
+          "setCount": 2,
+          "warmup": true,
+          "repsText": "5 reps",
+          "weightText": "135 lb"
+        },
+        "rest": { "endsAt": 1763600180000, "targetSec": 90, "readyLine": "Heart rate back down. Ready when you are." },
+        "next": {
+          "name": "Barbell Deadlift",
+          "setNo": 2,
+          "setCount": 2,
+          "warmup": true,
+          "repsText": "3 reps",
+          "weightText": "135 lb",
+          "restSec": 120
+        },
+        "settings": { "hrInApp": false, "recoveryHint": true, "saveToHealth": false }
+      },
+      "wire": {
+        "v": 1,
+        "rev": 1763600000012,
+        "sentAt": 1763600120000,
+        "sessionId": "s-made-up-1",
+        "phase": "rest",
+        "paused": false,
+        "dayName": "Pull B",
+        "current": {
+          "name": "Barbell Deadlift",
+          "setNo": 1,
+          "setCount": 2,
+          "warmup": true,
+          "repsText": "5 reps",
+          "weightText": "135 lb"
+        },
+        "rest": { "endsAt": 1763600180000, "targetSec": 90, "readyLine": "Heart rate back down. Ready when you are." },
+        "next": {
+          "name": "Barbell Deadlift",
+          "setNo": 2,
+          "setCount": 2,
+          "warmup": true,
+          "repsText": "3 reps",
+          "weightText": "135 lb",
+          "restSec": 120
+        },
+        "settings": { "hrInApp": false, "recoveryHint": true, "saveToHealth": false }
+      }
+    },
+    {
+      "name": "paused rest (frozen: endsAt - sentAt is the time left), last set of the day (no next)",
+      "ts": {
+        "v": 1,
+        "rev": 1763600000020,
+        "sentAt": 1763600300000,
+        "sessionId": "s-made-up-1",
+        "phase": "rest",
+        "paused": true,
+        "dayName": "Pull B",
+        "current": {
+          "name": "Face Pull",
+          "setNo": 3,
+          "setCount": 3,
+          "repsText": "15 reps",
+          "weightText": "20 kg"
+        },
+        "rest": { "endsAt": 1763600345000, "targetSec": 60 },
+        "settings": { "hrInApp": true, "recoveryHint": true, "saveToHealth": false }
+      },
+      "wire": {
+        "v": 1,
+        "rev": 1763600000020,
+        "sentAt": 1763600300000,
+        "sessionId": "s-made-up-1",
+        "phase": "rest",
+        "paused": true,
+        "dayName": "Pull B",
+        "current": {
+          "name": "Face Pull",
+          "setNo": 3,
+          "setCount": 3,
+          "repsText": "15 reps",
+          "weightText": "20 kg"
+        },
+        "rest": { "endsAt": 1763600345000, "targetSec": 60 },
+        "settings": { "hrInApp": true, "recoveryHint": true, "saveToHealth": false }
+      }
+    },
+    {
+      "name": "summary without heart rate (undefined avgBpm is stripped)",
+      "ts": {
+        "v": 1,
+        "rev": 1763600000031,
+        "sentAt": 1763603000000,
+        "sessionId": "s-made-up-1",
+        "phase": "summary",
+        "paused": false,
+        "dayName": "Pull B",
+        "summary": { "sets": 12, "minutes": 48, "avgBpm": null },
+        "settings": { "hrInApp": true, "recoveryHint": true, "saveToHealth": true }
+      },
+      "wire": {
+        "v": 1,
+        "rev": 1763600000031,
+        "sentAt": 1763603000000,
+        "sessionId": "s-made-up-1",
+        "phase": "summary",
+        "paused": false,
+        "dayName": "Pull B",
+        "summary": { "sets": 12, "minutes": 48 },
+        "settings": { "hrInApp": true, "recoveryHint": true, "saveToHealth": true }
+      }
+    }
+  ],
+  "phoneToWatch": {
+    "snapshotEnvelopeOf": 1,
+    "snapshotEnvelope": {
+      "kind": "snapshot",
+      "snapshot": {
+        "v": 1,
+        "rev": 1763600000007,
+        "sentAt": 1763600060000,
+        "sessionId": "s-made-up-1",
+        "phase": "exercise",
+        "paused": false,
+        "dayName": "Pull B",
+        "current": {
+          "name": "One-Arm Dumbbell Row",
+          "setNo": 2,
+          "setCount": 3,
+          "repsText": "8–12 reps",
+          "weightText": "22.5 kg",
+          "side": { "now": "right", "label": "Right arm", "nextButton": "Next arm", "first": true }
+        },
+        "next": {
+          "name": "One-Arm Dumbbell Row",
+          "setNo": 2,
+          "setCount": 3,
+          "repsText": "8–12 reps",
+          "weightText": "22.5 kg",
+          "side": { "now": "left", "label": "Left arm", "nextButton": "Next arm", "first": false },
+          "restSec": 0
+        },
+        "settings": { "hrInApp": true, "recoveryHint": false, "saveToHealth": true },
+        "futureField": { "anything": [1, 2, 3] }
+      }
+    },
+    "ackIds": ["4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E01", "4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E02"],
+    "ackEnvelope": {
+      "kind": "ack",
+      "ids": ["4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E01", "4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E02"]
+    }
+  },
+  "watchToPhone": [
+    {
+      "name": "Set done tap",
+      "wire": {
+        "kind": "event",
+        "event": {
+          "id": "4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E01",
+          "type": "SET_DONE",
+          "basedOnRev": 1763600000012,
+          "watchT": 1763600150250
+        }
+      },
+      "parsed": {
+        "kind": "event",
+        "event": {
+          "id": "4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E01",
+          "type": "SET_DONE",
+          "basedOnRev": 1763600000012,
+          "watchT": 1763600150250
+        }
+      }
+    },
+    {
+      "name": "Next arm tap",
+      "wire": {
+        "kind": "event",
+        "event": {
+          "id": "4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E02",
+          "type": "NEXT_SIDE",
+          "basedOnRev": 1763600000007,
+          "watchT": 1763600070000
+        }
+      },
+      "parsed": {
+        "kind": "event",
+        "event": {
+          "id": "4E3C1C9A-6E0B-4F7E-9A51-0C2B7F1D8E02",
+          "type": "NEXT_SIDE",
+          "basedOnRev": 1763600000007,
+          "watchT": 1763600070000
+        }
+      }
+    },
+    {
+      "name": "heart-rate batch",
+      "wire": {
+        "kind": "hr",
+        "samples": [
+          { "t": 1763600150000, "bpm": 121 },
+          { "t": 1763600155000, "bpm": 118.5 }
+        ]
+      },
+      "parsed": {
+        "kind": "hr",
+        "samples": [
+          { "t": 1763600150000, "bpm": 121 },
+          { "t": 1763600155000, "bpm": 118.5 }
+        ]
+      }
+    },
+    {
+      "name": "hello with Health access",
+      "wire": {
+        "kind": "hello",
+        "watchNow": 1763600000900,
+        "appVersion": "1.17.0",
+        "healthAccess": "granted"
+      },
+      "parsed": {
+        "kind": "hello",
+        "watchNow": 1763600000900,
+        "appVersion": "1.17.0",
+        "healthAccess": "granted"
+      }
+    },
+    {
+      "name": "hello before Health was asked",
+      "wire": {
+        "kind": "hello",
+        "watchNow": 1763600000900,
+        "appVersion": "1.17.0",
+        "healthAccess": "notAsked"
+      },
+      "parsed": {
+        "kind": "hello",
+        "watchNow": 1763600000900,
+        "appVersion": "1.17.0",
+        "healthAccess": "notAsked"
+      }
+    }
+  ],
+  "status": [
+    {
+      "name": "WatchConnectivity unsupported",
+      "flags": { "supported": false, "activation": "notActivated", "paired": false, "installed": false, "reachable": false },
+      "reply": { "supported": false, "activated": false, "paired": false, "installed": false, "reachable": false },
+      "ts": "noWatch"
+    },
+    {
+      "name": "not activated yet",
+      "flags": { "supported": true, "activation": "inactive", "paired": true, "installed": true, "reachable": true },
+      "reply": { "supported": true, "activated": false, "paired": false, "installed": false, "reachable": false },
+      "ts": "noWatch"
+    },
+    {
+      "name": "no paired watch",
+      "flags": { "supported": true, "activation": "activated", "paired": false, "installed": false, "reachable": false },
+      "reply": { "supported": true, "activated": true, "paired": false, "installed": false, "reachable": false },
+      "ts": "noWatch"
+    },
+    {
+      "name": "paired, watch app not installed",
+      "flags": { "supported": true, "activation": "activated", "paired": true, "installed": false, "reachable": false },
+      "reply": { "supported": true, "activated": true, "paired": true, "installed": false, "reachable": false },
+      "ts": "notInstalled"
+    },
+    {
+      "name": "installed, asleep or out of reach",
+      "flags": { "supported": true, "activation": "activated", "paired": true, "installed": true, "reachable": false },
+      "reply": { "supported": true, "activated": true, "paired": true, "installed": true, "reachable": false },
+      "ts": "notReachable"
+    },
+    {
+      "name": "reachable",
+      "flags": { "supported": true, "activation": "activated", "paired": true, "installed": true, "reachable": true },
+      "reply": { "supported": true, "activated": true, "paired": true, "installed": true, "reachable": true },
+      "ts": "reachable"
+    }
+  ]
+}

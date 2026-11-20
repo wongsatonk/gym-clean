@@ -31,9 +31,20 @@ describe('CLAUDE_SENDS / CLAUDE_NEVER_SENDS (M13c task 6c; M12 slice 3 task 4 li
       'notes',
       'goalWords',
       'camera',
+      'heartRate',
+      'headMotion',
       'devlog',
       'key',
     ]);
+  });
+
+  it('M14: heart rate from the watch and AirPods head movement are never sent', () => {
+    const label = (id: string) => CLAUDE_NEVER_SENDS.find((i) => i.id === id)?.label ?? '';
+    expect(label('heartRate')).toMatch(/heart rate/i);
+    expect(label('heartRate')).toMatch(/Apple Watch/);
+    expect(label('headMotion')).toMatch(/head movement/i);
+    expect(label('headMotion')).toMatch(/AirPods/);
+    expect(CLAUDE_SENDS.map((i) => i.label).join(' ')).not.toMatch(/heart|AirPods|head movement/i);
   });
 
   it('ids are unique across both lists', () => {

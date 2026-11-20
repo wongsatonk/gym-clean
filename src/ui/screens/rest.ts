@@ -30,6 +30,9 @@
 // slot; when app.ts's 3D body lands in the slot and has drawn a frame, the card's `data-3d` turns
 // "shown" and rest.css fades the 3D in over the 2D (tokens: instant under reduced motion). If 3D
 // never arrives, fails, or moves to the 3D sheet, the 2D map stays (or comes back).
+// M14 task 20: the watch strip (`[data-watch-strip]`, src/ui/watch/hrLine.ts) under +30 s:
+// "Heart rate 128 bpm", the ready line and the "Watch" / "Watch offline" chip. Props `hrLine` /
+// `watch` for the first render, `setWatch()` in place after that; hidden without them.
 // M13d task 40g (styling only): Start set is the main round-button pill, +30 s a secondary pill
 // in its place (≥ its 1.16.2 box); no press motion (midset.css).
 import { formatRest } from '../../core/format';
@@ -42,6 +45,12 @@ import { midPill } from '../midsetButtons';
 import { ringFill } from '../motion';
 import { moodClass } from '../tokens';
 import { workoutTopBar } from '../topBar';
+import {
+  createWatchStrip,
+  type HrLine,
+  type WatchLink,
+  type WatchStripUpdate,
+} from '../watch/hrLine';
 import type { WarmupStep } from './exercise';
 import './rest.css';
 
@@ -92,6 +101,10 @@ export type RestProps = {
   effort?: SetEffort | null | undefined;
   /** The upcoming set is a warm-up: the eyebrow reads "Next · Warm-up 1 of 2". */
   warmup?: WarmupStep | undefined;
+  /** M14: `restHrView(...)`'s `bpm` / `recovery`; omitted or null shows no heart-rate line. */
+  hrLine?: HrLine | null | undefined;
+  /** M14: the watch link for the chip; omitted or null shows no chip (no watch). */
+  watch?: WatchLink | null | undefined;
 };
 
 export type RestActions = {
@@ -118,6 +131,11 @@ export type RestView = {
   update: (remainingMs: number, targetMs: number) => void;
   /** Stops the 3D watcher now. Optional for main: the next tick after Rest leaves stops it too. */
   dispose: () => void;
+  /**
+   * M14: the heart-rate line, ready line and watch chip in place (no re-render; cheap enough
+   * for every tick). Undefined leaves a part as it is, null clears it.
+   */
+  setWatch: (u: WatchStripUpdate) => void;
 };
 
 /** Ring geometry (viewBox 0 0 280 280). */
@@ -411,6 +429,8 @@ export function restScreen(p: RestProps, a: RestActions): RestView {
     onClick: () => a.onExtend(),
   });
 
+  const strip = createWatchStrip({ hrLine: p.hrLine, watch: p.watch });
+
   const figBox = h('div', { class: 'rest-card-fig' }, restFigure2d(p.exerciseId), p.figure);
   watch = watch3d(figBox);
 
@@ -466,6 +486,7 @@ export function restScreen(p: RestProps, a: RestActions): RestView {
     }),
     timer,
     extend,
+    strip.el,
     p.fixEl ?? null,
     // The coach tip first: its Apply must end clear of the docked Start set at 390×844 (A22);
     // the effort row is optional and can sit below it.
@@ -512,5 +533,5 @@ export function restScreen(p: RestProps, a: RestActions): RestView {
       }),
     ),
   );
-  return { el, update, dispose: () => watch?.stop() };
+  return { el, update, dispose: () => watch?.stop(), setWatch: strip.set };
 }

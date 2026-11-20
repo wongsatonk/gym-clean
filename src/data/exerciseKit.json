@@ -235,5 +235,29 @@
   "Hanging_Leg_Raise": {
     "needs": [["pull-up-bar"]],
     "replaceWith": ["Flat_Bench_Lying_Leg_Raise", "Reverse_Crunch"]
+  },
+  "Dumbbell_Shrug": {
+    "needs": [["dumbbells"]]
+  },
+  "Smith_Machine_Bench_Press": {
+    "needs": [["smith-machine", "adjustable-bench"]]
+  },
+  "Smith_Machine_Incline_Bench_Press": {
+    "needs": [["smith-machine", "adjustable-bench"]]
+  },
+  "Smith_Machine_Close-Grip_Bench_Press": {
+    "needs": [["smith-machine", "adjustable-bench"]]
+  },
+  "Bent_Over_Barbell_Row": {
+    "needs": [["barbell"]]
+  },
+  "Smith_Machine_Bent_Over_Row": {
+    "needs": [["smith-machine"]]
+  },
+  "Romanian_Deadlift": {
+    "needs": [["barbell"]]
+  },
+  "Barbell_Hip_Thrust": {
+    "needs": [["barbell", "adjustable-bench"]]
   }
 }

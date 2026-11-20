@@ -1,0 +1,147 @@
+/* M14 Settings → Apple Watch, Settings → AirPods and the AirPods why page (watchSettings.ts,
+   airpodsSettings.ts, airpodsWhy.ts). Pro mood; switches reuse Settings' .switch-btn (≥ 60px,
+   On/Off as a word + a drawn track, never colour alone), the why page reuses the M13 permission
+   page (.ob-*). Each switch has its help line under it at body size. Tokens only. */
+
+.watch-settings.mood-pro,
+.airpods-settings.mood-pro {
+  gap: 18px;
+}
+
+/* A line with a decorative icon in front: link state, Health access, AirPods state, PWA line. */
+.we-line {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.we-line .ic {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Access off: the warn bar on the left says "look here" with the words carrying the meaning. */
+.we-denied,
+.we-denied-box {
+  padding: 12px;
+  border-radius: var(--r-btn);
+  background: var(--surface-2);
+  border-left: 4px solid var(--warn);
+}
+
+.we-denied-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.we-denied-head {
+  font-weight: 600;
+}
+
+.we-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Owner tools under the AirPods switches: "Record head-motion clip", set apart by a rule. */
+.we-tools {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: var(--line-w) solid var(--line);
+}
+
+.we-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The three AirPods uses sit under "Use AirPods": a rule on the left shows they belong to it. */
+.airpods-settings .we-row:not(.we-row-main) {
+  padding-left: 14px;
+  border-left: var(--line-w) solid var(--line);
+}
+
+.we-help {
+  margin: 0;
+  padding: 0 4px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Save to Apple Health: the explain step, in the row, only after tapping the Off switch. */
+.we-explain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  border-left: 4px solid var(--selected);
+}
+
+.we-explain[hidden] {
+  display: none;
+}
+
+.we-explain-text {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: var(--lh-text);
+  overflow-wrap: anywhere;
+}
+
+.we-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.we-btn {
+  flex: none;
+  min-width: 0;
+  min-height: var(--tap-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  background: var(--surface);
+  border: var(--line-w) solid var(--line);
+  border-radius: var(--r-btn);
+}
+
+/* "Turn on": selected look (white fill, dark text), like an On switch. */
+.we-btn-main {
+  background: var(--selected);
+  color: var(--on-selected);
+  border-color: var(--selected);
+}
+
+/* The why page sits in the settings screen; the buttons keep the onboarding sizes (72px). */
+.we-why {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.we-why .ob-primary:disabled {
+  opacity: 0.6;
+}

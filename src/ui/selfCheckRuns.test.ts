@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SelfCheck } from './screens/selfCheck';
+import { checkHealthCopy } from '../core/health/copy';
+import { checkCopy } from '../core/trainer/replies';
+import { HEALTH_ACCESS_COPY } from '../core/watch/copy';
+import type { HeadMotionAvailability, HeadMotionAuthorization } from '../native/headMotion';
+import type { WatchStatus } from '../native/watch';
+import { summaryText, type CheckRow, type SelfCheck } from './screens/selfCheck';
 import {
+  AIRPODS_COPY,
   SELF_CHECK_IDS,
+  WATCH_COPY,
   defaultSelfCheckDeps,
   selfCheckRuns,
   type SelfCheckDeps,
@@ -34,8 +41,31 @@ function deps(over: Partial<SelfCheckDeps> = {}): SelfCheckDeps {
         { lang: 'en-GB', name: 'Daniel' },
         { lang: 'th-TH', name: 'Kanya' },
       ]),
+    // A phone with neither (the default): no watch, AirPods switch never on.
+    watch: () => Promise.resolve({ status: () => Promise.resolve('noWatch' as const) }),
+    headMotion: () =>
+      Promise.resolve({
+        availability: () => Promise.resolve('noAirPods' as const),
+        authorization: () => Promise.resolve('prompt' as const),
+      }),
+    headMotionOn: () => Promise.resolve(false),
     ...over,
   };
+}
+
+/** A watch link that answers `s`, counting status() calls (and nothing else exists to call). */
+function watchOf(s: WatchStatus) {
+  const status = vi.fn(() => Promise.resolve(s));
+  return { watch: () => Promise.resolve({ status }), status };
+}
+
+/** AirPods reads; any other call (requestAccess / start) would be a prompt and is recorded. */
+function airpodsOf(a: HeadMotionAvailability, auth: HeadMotionAuthorization | null) {
+  const prompted = vi.fn();
+  const availability = vi.fn(() => Promise.resolve(a));
+  const authorization = vi.fn(() => Promise.resolve(auth));
+  const hm = { availability, authorization, requestAccess: prompted, start: prompted };
+  return { headMotion: () => Promise.resolve(hm), availability, authorization, prompted };
 }
 
 const byId = (checks: SelfCheck[], id: string) => {
@@ -48,7 +78,7 @@ const run = (d: SelfCheckDeps, id: string) => byId(selfCheckRuns(d), id).run();
 afterEach(() => vi.useRealTimers());
 
 describe('selfCheckRuns', () => {
-  it('has the nine checks in order, plain names, only the version row is info-only', () => {
+  it('has the eleven checks in order, plain names, only the version row is info-only', () => {
     const checks = selfCheckRuns(deps());
     expect(checks.map((c) => c.id)).toEqual([...SELF_CHECK_IDS]);
     expect(SELF_CHECK_IDS).toEqual([
@@ -61,8 +91,12 @@ describe('selfCheckRuns', () => {
       'speech',
       'notifications',
       'health',
+      'watch',
+      'airpods',
     ]);
     expect(checks.filter((c) => c.info).map((c) => c.id)).toEqual(['version']);
+    expect(byId(checks, 'watch').name).toBe('Apple Watch');
+    expect(byId(checks, 'airpods').name).toBe('AirPods');
     for (const c of checks) expect(c.name.length).toBeGreaterThan(3);
   });
 
@@ -237,6 +271,203 @@ describe('selfCheckRuns', () => {
     });
   });
 
+  describe('Apple Watch (reads the link only, never prompts)', () => {
+    it('no paired watch: "Not used", counted as ready', async () => {
+      const w = watchOf('noWatch');
+      expect(await run(deps({ watch: w.watch }), 'watch')).toEqual({
+        state: 'info',
+        detail: WATCH_COPY.notUsed,
+      });
+      expect(WATCH_COPY.notUsed).toMatch(/^Not used\./);
+      expect(w.status).toHaveBeenCalledTimes(1);
+    });
+
+    it('a paired watch without the app: "Watch app not installed" with how to add it (info)', async () => {
+      const r = await run(deps(watchOf('notInstalled')), 'watch');
+      expect(r).toEqual({
+        state: 'info',
+        detail: 'Watch app not installed.',
+        fix: 'To use it, open the Watch app on your iPhone and install Gym Clean.',
+      });
+    });
+
+    it('installed, in reach or asleep: Ready', async () => {
+      for (const s of ['reachable', 'notReachable'] as const) {
+        expect(await run(deps(watchOf(s)), 'watch'), s).toEqual({ state: 'ok', detail: 'Ready' });
+      }
+      const granted = deps({
+        ...watchOf('reachable'),
+        watchHealthAccess: () => Promise.resolve('granted'),
+      });
+      expect(await run(granted, 'watch')).toEqual({ state: 'ok', detail: 'Ready' });
+    });
+
+    it('Health access not asked yet: Ready, says the watch asks at its first workout', async () => {
+      const d = deps({
+        ...watchOf('notReachable'),
+        watchHealthAccess: () => Promise.resolve('notAsked'),
+      });
+      const r = await run(d, 'watch');
+      expect(r.state).toBe('ok');
+      expect(r.detail).toBe(`Ready. ${HEALTH_ACCESS_COPY.notAsked}`);
+    });
+
+    it('Health access denied: a warning "Health access off: heart rate is off" with how to allow it', async () => {
+      const d = deps({
+        ...watchOf('reachable'),
+        watchHealthAccess: () => Promise.resolve('denied'),
+      });
+      const r = await run(d, 'watch');
+      expect(r.state).toBe('warn');
+      expect(r.detail).toBe('Health access off: heart rate is off.');
+      // Same how-to as Settings → Apple Watch (task 6's copy).
+      expect(HEALTH_ACCESS_COPY.denied.endsWith(r.fix ?? '-')).toBe(true);
+    });
+
+    it('a Health access read that throws is ignored (Ready), never a failed row', async () => {
+      const d = deps({
+        ...watchOf('reachable'),
+        watchHealthAccess: () => Promise.reject(new Error('x')),
+      });
+      expect((await run(d, 'watch')).state).toBe('ok');
+    });
+
+    it('web: iPhone app only, the bridge is never loaded', async () => {
+      const watch = vi.fn();
+      expect(await run(deps({ native: false, watch }), 'watch')).toEqual({
+        state: 'info',
+        detail: 'iPhone app only',
+      });
+      expect(watch).not.toHaveBeenCalled();
+    });
+
+    it('a link that never answers gives up after 6 s', async () => {
+      vi.useFakeTimers();
+      const p = run(
+        deps({ watch: () => Promise.resolve({ status: () => new Promise(() => undefined) }) }),
+        'watch',
+      );
+      await vi.advanceTimersByTimeAsync(6001);
+      expect((await p).detail).toContain("Didn't answer within 6 s");
+    });
+  });
+
+  describe('AirPods (reads the stored switch and motion state, never prompts)', () => {
+    it('switch never on: "Not used", the bridge is not even read', async () => {
+      const a = airpodsOf('available', 'granted');
+      expect(await run(deps({ headMotion: a.headMotion }), 'airpods')).toEqual({
+        state: 'info',
+        detail: AIRPODS_COPY.off,
+      });
+      expect(AIRPODS_COPY.off).toMatch(/^Not used\./);
+      expect(a.availability).not.toHaveBeenCalled();
+      expect(a.authorization).not.toHaveBeenCalled();
+    });
+
+    const on = (a: ReturnType<typeof airpodsOf>) =>
+      deps({ headMotion: a.headMotion, headMotionOn: () => Promise.resolve(true) });
+
+    it('on, connected, motion allowed: Ready', async () => {
+      const a = airpodsOf('available', 'granted');
+      expect(await run(on(a), 'airpods')).toEqual({ state: 'ok', detail: 'Ready' });
+      expect(a.prompted).not.toHaveBeenCalled();
+    });
+
+    it('on, no AirPods in: "Not connected" (info, still ready)', async () => {
+      const a = airpodsOf('noAirPods', 'granted');
+      const r = await run(on(a), 'airpods');
+      expect(r).toEqual({ state: 'info', detail: AIRPODS_COPY.notConnected });
+      expect(r.detail).toMatch(/^Not connected\./);
+    });
+
+    it('on, motion access denied: "Motion access off" warning with the iPhone Settings path', async () => {
+      for (const avail of ['available', 'noAirPods'] as const) {
+        const a = airpodsOf(avail, 'denied');
+        const r = await run(on(a), 'airpods');
+        expect(r.state, avail).toBe('warn');
+        expect(r.detail).toBe('Motion access off.');
+        expect(r.fix).toBe(
+          'Turn it on in iPhone Settings > Privacy & Security > Motion & Fitness > Gym Clean.',
+        );
+        expect(a.prompted).not.toHaveBeenCalled();
+      }
+    });
+
+    it('on, an iPhone without headphone motion: "Not used" (info)', async () => {
+      for (const avail of ['unsupported', 'notNative'] as const) {
+        const a = airpodsOf(avail, 'denied');
+        expect(await run(on(a), 'airpods'), avail).toEqual({
+          state: 'info',
+          detail: AIRPODS_COPY.unsupported,
+        });
+      }
+    });
+
+    it('on, connected, never asked: info, says when the iPhone asks', async () => {
+      for (const auth of ['prompt', null] as const) {
+        const a = airpodsOf('available', auth);
+        expect(await run(on(a), 'airpods')).toEqual({
+          state: 'info',
+          detail: AIRPODS_COPY.notAsked,
+        });
+        expect(a.prompted).not.toHaveBeenCalled();
+      }
+    });
+
+    it('web: iPhone app only, nothing read', async () => {
+      const headMotionOn = vi.fn();
+      const a = airpodsOf('available', 'granted');
+      expect(
+        await run(deps({ native: false, headMotionOn, headMotion: a.headMotion }), 'airpods'),
+      ).toEqual({ state: 'info', detail: 'iPhone app only' });
+      expect(headMotionOn).not.toHaveBeenCalled();
+      expect(a.availability).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a phone with neither a watch nor AirPods', () => {
+    async function rows(d: SelfCheckDeps): Promise<CheckRow[]> {
+      const out: CheckRow[] = [];
+      for (const c of selfCheckRuns(d)) {
+        const r = await c.run();
+        out.push({ id: c.id, name: c.name, info: c.info === true, ...r });
+      }
+      return out;
+    }
+
+    it('iPhone app: still all ready (the two rows read "Not used")', async () => {
+      const r = await rows(deps());
+      expect(summaryText(r)).toBe('All 10 ready');
+      for (const id of ['watch', 'airpods']) {
+        const x = r.find((y) => y.id === id);
+        expect(x?.state, id).toBe('info');
+        expect(x?.detail, id).toMatch(/^Not used\./);
+      }
+    });
+
+    it('web: still all ready (the two rows say iPhone app only)', async () => {
+      const r = await rows(deps({ native: false }));
+      expect(summaryText(r)).toBe('All 10 ready');
+    });
+
+    it('a watch with Health off or AirPods with motion off is the one thing that needs attention', async () => {
+      const r = await rows(
+        deps({ ...watchOf('reachable'), watchHealthAccess: () => Promise.resolve('denied') }),
+      );
+      expect(summaryText(r)).toBe('1 needs attention');
+    });
+  });
+
+  it('watch and AirPods copy: "you", coaching words, no banned or gendered words', () => {
+    const GENDERED = /\b(he|she|his|her|him|wongsaton|owner)\b/i;
+    for (const s of [...Object.values(WATCH_COPY), ...Object.values(AIRPODS_COPY)]) {
+      expect(checkCopy(s).hits, s).toEqual([]);
+      expect(checkHealthCopy(s).hits, s).toEqual([]);
+      expect(s, s).not.toMatch(GENDERED);
+      expect(s, s).not.toMatch(/\b(injur\w*|pain|medical|diagnos\w*)\b/i);
+    }
+  });
+
   describe('storage', () => {
     it('writes, reads back and deletes a temp settings row; persisted ok', async () => {
       const d = deps();
@@ -317,6 +548,46 @@ describe('selfCheckRuns', () => {
       );
     });
   });
+  describe('watch and AirPods (real wiring)', () => {
+    const env = { release: '1.17.0', build: '', native: true };
+
+    it('reads the stored "Use AirPods" switch (off by default)', async () => {
+      const stored = new Map<string, unknown>();
+      const db = {
+        settings: {
+          get: (key: string) =>
+            Promise.resolve(stored.has(key) ? { key, value: stored.get(key) } : undefined),
+        },
+      } as unknown as GymDb;
+      const d = defaultSelfCheckDeps(db, env);
+      expect(await d.headMotionOn()).toBe(false);
+      stored.set('headMotion', { on: true, still: true, neck: false, count: true });
+      expect(await d.headMotionOn()).toBe(true);
+    });
+
+    it("uses main's shared instances and Health access when given", async () => {
+      const w = watchOf('reachable');
+      const a = airpodsOf('available', 'granted');
+      const watchHealthAccess = () => Promise.resolve('denied' as const);
+      const d = defaultSelfCheckDeps({} as GymDb, {
+        ...env,
+        watch: w.watch,
+        headMotion: a.headMotion,
+        watchHealthAccess,
+      });
+      expect(d.watch).toBe(w.watch);
+      expect(d.headMotion).toBe(a.headMotion);
+      expect(d.watchHealthAccess).toBe(watchHealthAccess);
+      expect(d.release).toBe('1.17.0');
+    });
+
+    it('without them, the web bridges answer "no watch" / "not native" (no Capacitor)', async () => {
+      const d = defaultSelfCheckDeps({} as GymDb, { ...env, native: false });
+      expect(await (await d.watch()).status()).toBe('noWatch');
+      expect(await (await d.headMotion()).availability()).toBe('notNative');
+    });
+  });
+
   describe('installed voices (real wiring)', () => {
     type Listener = () => void;
     function fakeSynth(later: { lang: string; name: string }[]) {

@@ -568,6 +568,9 @@ describe('typography (M13d task 17)', () => {
     [ruleId('./screens/calendar.css', '.cal-score-num')]: 'number',
     [ruleId('./screens/calendar.css', '.cal-day-big-num')]: 'number',
     [ruleId('./intake/intake.css', '.intake-opts.row .intake-opt')]: 'numbers (days a week)',
+    [ruleId('./screens/headClip.css', '.hc-step-num')]: 'number (M14 head-clip steps)',
+    [ruleId('./screens/headClip.css', '.hc-timer')]: 'timer (M14 head-clip recorder)',
+    [ruleId('./screens/headClip.css', '.hc-summary-time')]: 'number (M14 head-clip length)',
   };
 
   /** Line-heights between headings (≤ 1.2) and running text (≥ 1.5) allowed only here. */

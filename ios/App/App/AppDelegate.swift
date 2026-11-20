@@ -7,7 +7,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // M14 task 18b: the Apple Watch link is activated once, at launch, before the web view
+        // (WatchConnectivity wants its delegate set early; the GymWatch plugin attaches later).
+        GymWatchLink.shared.activate()
         return true
     }
 

@@ -9,6 +9,7 @@ import {
   type AutoHoldReason,
   type AutoSetAction,
   type AutoSetConfig,
+  type AutoSetState,
   type AutoStopReason,
   type SideTurn,
 } from '../core/autoSet';
@@ -25,7 +26,7 @@ import {
 import { createRepCounter, type RepCounter } from '../core/repCounter';
 import { GAUGE_MAX, GAUGE_MIN, missedMark, readGauge } from '../core/romGauge';
 import { JOINTS, SKELETON } from '../core/poseTopology';
-import type { FocusCueId, LandmarkFrame, RepEvent } from '../core/types';
+import type { FocusCueId, HeadEvent, LandmarkFrame, RepEvent } from '../core/types';
 import type { DevLogRecorder } from '../data/devlog';
 import { openCamera, stopStream, type Facing } from '../pose/camera';
 import type { PoseTracker } from '../pose/landmarker';
@@ -67,7 +68,53 @@ export type CameraView = {
   setBegun(): void;
   /** 'rest' while the rest panel is up (hands-free), else 'set'. */
   readonly mode: 'set' | 'rest';
+  /**
+   * M14 (task 25a): a hint from outside the camera (AirPods head hints) through this view's own
+   * coach-speech policy, so it shares the camera hints' cooldown (≤ 1 hint / 6 s, both ways) and
+   * never starts over a count (it waits ≤ 1.5 s for the count word to end, else it is dropped).
+   * Spoken only: nothing on screen changes. Only mid-set: 'off' in rest, paused, a held set or
+   * the Undo window, Practice (no Set done), and after stop(). `onSpoken` runs once if and when
+   * the hint reaches the voice (at once for 'spoken', later or never for 'waiting').
+   */
+  hint(text: string, kind: OutsideHintKind, onSpoken?: () => void): OutsideHintResult;
 };
+
+/** What an outside hint is about (M14 head rules: head still / neck neutral). */
+export type OutsideHintKind = Extract<HeadEvent['type'], 'drift' | 'neck'>;
+
+/**
+ * What became of an outside hint at the call:
+ * - 'spoken': handed to the voice now.
+ * - 'waiting': a count word is speaking; it starts when that ends (≤ 1.5 s) or is dropped.
+ * - 'dropped': inside the shared 6 s hint gap (logged as a 'rate' drop).
+ * - 'off': not mid-set here (rest, paused, held / Undo window, Practice, closed).
+ * - 'none': this view has no coach speech (no counting rule): the caller uses its own path.
+ */
+export type OutsideHintResult = 'spoken' | 'waiting' | 'dropped' | 'off' | 'none';
+
+/** The camera view's state that decides whether an outside hint may be spoken. */
+export type OutsideHintState = {
+  disposed: boolean;
+  /** M13c Practice: no Set done, nothing saved. */
+  practice: boolean;
+  phase: CameraSession['phase'];
+  paused: boolean;
+  mode: 'set' | 'rest';
+  /** Hands-free state ('off' without hands-free). */
+  autoState: AutoSetState;
+};
+
+/** Outside hints are spoken only mid-set in a workout (never in rest, paused, held, Practice). */
+export function outsideHintOpen(s: OutsideHintState): boolean {
+  return (
+    !s.disposed &&
+    !s.practice &&
+    s.phase === 'exercise' &&
+    !s.paused &&
+    s.mode === 'set' &&
+    (s.autoState === 'off' || s.autoState === 'set')
+  );
+}
 
 /** The session as the camera needs it (hands-free). */
 export type CameraSession = {
@@ -338,6 +385,11 @@ export type RepPanel = {
    */
   cue(id: string, text: string): void;
   /**
+   * M14 (task 25a): an outside hint (AirPods head hint) through the same policy as partial hints
+   * and cues; spoken only (no coach line). 'off' while quiet. See CameraView.hint.
+   */
+  hint(text: string, onSpoken?: () => void): Exclude<OutsideHintResult, 'none'>;
+  /**
    * Range-of-motion gauge (vertical bar), updated with the panel. The camera view puts it on the
    * video's right edge; hidden while the person isn't tracked.
    */
@@ -588,6 +640,8 @@ export function createRepPanel(
   let shownCoach = '';
   /** The coach line shows a focus cue (stays its full time; a new rep doesn't clear it). */
   let coachIsCue = false;
+  /** An outside hint waiting for a count word to end (its onSpoken runs when it starts). */
+  let outsideWaiting: { text: string; onSpoken: (() => void) | undefined } | null = null;
 
   function report(e: SpeechReport): void {
     opts.onSpeech?.(e);
@@ -597,6 +651,7 @@ export function createRepPanel(
     for (const d of decisions) {
       const t = clock();
       if (d.action === 'drop') {
+        if (outsideWaiting?.text === d.text) outsideWaiting = null;
         report({ t, text: d.text, kind: d.kind, dropped: d.reason });
         continue;
       }
@@ -607,6 +662,11 @@ export function createRepPanel(
       // u.text is the line actually spoken (the drill persona may rewrite hints).
       report({ t, text: u?.text ?? d.text, kind: d.kind });
       if (d.kind === 'hint') opts.onHintSpoken?.(d.text);
+      if (d.kind === 'hint' && outsideWaiting?.text === d.text) {
+        const spoken = outsideWaiting.onSpoken;
+        outsideWaiting = null;
+        spoken?.();
+      }
       if (u) {
         const done = () => apply(policy.ended(d.id, clock()));
         u.addEventListener('end', done);
@@ -722,12 +782,27 @@ export function createRepPanel(
       if (policy.speaking !== null || policy.pending !== null || placementUtt) voice.cancel();
       policy.reset();
       placementUtt = null;
+      outsideWaiting = null;
     },
     cue(id, text) {
       if (quiet) return;
       const now = clock();
       showCoach(text, '', now, id);
       apply(policy.hint(text, now));
+    },
+    hint(text, onSpoken) {
+      if (quiet) return 'off';
+      const decisions = policy.hint(text, clock());
+      const result = decisions.some((d) => d.action === 'speak' && d.text === text)
+        ? 'spoken'
+        : policy.pending === text
+          ? 'waiting'
+          : 'dropped';
+      // Apply first: a superseded older waiting hint clears its own entry before this one's.
+      apply(decisions);
+      if (result === 'waiting') outsideWaiting = { text, onSpoken };
+      else if (result === 'spoken') onSpoken?.();
+      return result;
     },
     pinSide(labelEl) {
       pinned = labelEl !== null;
@@ -1749,6 +1824,21 @@ export function createCameraView(opts: CameraViewOptions): CameraView {
     },
     get mode() {
       return mode;
+    },
+    hint(text, kind, onSpoken) {
+      if (!counter) return 'none';
+      const open = outsideHintOpen({
+        disposed,
+        practice: !opts.onSetDone,
+        phase: sessionPhase,
+        paused: sessionPaused,
+        mode,
+        autoState: auto?.state ?? 'off',
+      });
+      const result = open ? counter.hint(text, onSpoken) : 'off';
+      // Enum only; the spoken (or dropped) text is in the speech log.
+      if (!disposed) rec((r) => r.logEvent('headHint', { kind, result }));
+      return result;
     },
   };
 }

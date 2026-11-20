@@ -271,6 +271,22 @@ describe('buildReport', () => {
   });
 });
 
+describe('buildReport: M14 heart rate and head motion', () => {
+  it('never prints watch heart rate or AirPods head numbers, even if facts carried them', () => {
+    const leaky = {
+      ...FACTS,
+      counts: { ...FACTS.counts, hrAvgBpm: 147, hrMaxBpm: 173, headStillPct: 87, headHints: 6 },
+      // A set row a buggy gatherer might pass along: never read by the report.
+      sets: [{ hr: { avgBpm: 147, maxBpm: 173, samples: 31 }, head: { stillPct: 87 } }],
+    } as TodoFacts;
+    const answers = [ans('coach', 'asked', 'auto'), ans('health', 'days', 'auto')];
+    const { text } = buildReport({ ...BASE, facts: leaky, answers, all: true });
+    expect(text).toBe(buildReport({ ...BASE, answers, all: true }).text);
+    for (const bad of ['147', '173', '87', 'bpm', 'Bpm', 'stillPct', 'heart'])
+      expect(text, bad).not.toContain(bad);
+  });
+});
+
 describe('redactNote', () => {
   it('replaces key-like strings', () => {
     expect(redactNote('key sk-ant-api03-abcDEF123_-xyz here')).toBe('key [key removed] here');

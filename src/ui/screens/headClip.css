@@ -1,0 +1,283 @@
+/* M14 task 22: Settings → Head clips (headClip.ts). Pro mood, tokens only. Reuses wristEars.css
+   lines (.we-line, .we-help, .we-denied-box), Settings' .segmented / .seg-btn and the global
+   .primary-btn / .ghost-btn / .stepper-value. Body text ≥ 20px, every control ≥ 56px, the
+   stepper numbers 64px, the timer 84px. The live dot pulses only without reduced motion. */
+
+.head-clip.mood-pro {
+  gap: 16px;
+}
+
+.hc-intro {
+  padding: 0;
+}
+
+.hc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hc-step-label {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* Exercise: a button with the current name; "Change" opens the list in place. */
+.hc-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--tap-bar);
+  padding: 8px 16px;
+  text-align: left;
+  min-width: 0;
+}
+
+.hc-pick-name {
+  font-size: var(--fs-cue);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.hc-pick-change {
+  flex: none;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.hc-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hc-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap-min);
+  padding: 8px 16px;
+  font-size: var(--fs-body);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.hc-option.active {
+  background: var(--selected);
+  color: var(--on-selected);
+  border-color: var(--selected);
+  font-weight: 700;
+}
+
+.hc-seg {
+  min-height: var(--tap-cta);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: var(--fs-lead);
+}
+
+/* Steppers: label left (wraps onto two lines when long), [−] 64px number [+] right. */
+.hc-step-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hc-step-row .hc-step-label {
+  overflow-wrap: anywhere;
+}
+
+.hc-stepper {
+  display: grid;
+  grid-template-columns: 64px minmax(88px, auto) 64px;
+  align-items: center;
+  gap: 8px;
+}
+
+.hc-step-btn {
+  min-height: 64px;
+  min-width: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+}
+
+.hc-step-btn:disabled {
+  opacity: 0.4;
+}
+
+.hc-step-num {
+  font-family: var(--font-display);
+}
+
+.hc-path {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--r-btn);
+  background: var(--surface-2);
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.hc-note {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  overflow-wrap: anywhere;
+}
+
+.hc-note[hidden] {
+  display: none;
+}
+
+.hc-note-warn {
+  padding: 12px;
+  border-radius: var(--r-btn);
+  background: var(--surface-2);
+  border-left: 4px solid var(--warn);
+}
+
+/* Record / Save: the global CTA (88px), not pushed to the bottom inside this long form. */
+.hc-record,
+.hc-save {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.hc-record:disabled {
+  opacity: 0.5;
+}
+
+.hc-dot {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  border: 3px solid currentColor;
+}
+
+/* Recording: name line, big timer, live numbers, Stop. */
+.hc-rec-line {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-lead);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.hc-dot-live {
+  border: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hc-dot-live {
+    animation: hc-pulse 1.2s var(--ease-standard) infinite alternate;
+  }
+}
+
+@keyframes hc-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+
+.hc-timer {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-hero);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.hc-stats {
+  margin: 0;
+  font-size: var(--fs-lead);
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-stop {
+  margin-top: auto;
+  min-height: var(--tap-hero);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: var(--fs-head);
+  font-weight: 700;
+  background: var(--danger);
+  color: var(--on-danger);
+  border-color: var(--danger);
+}
+
+.hc-square {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: currentColor;
+}
+
+/* Review: duration, numbers, then the form again (the counts can be fixed after the set). */
+.hc-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  border: var(--line-w) solid var(--line);
+}
+
+.hc-summary-time {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-num-sm);
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hc-discard {
+  min-height: var(--tap-bar);
+  font-size: var(--fs-cue);
+}

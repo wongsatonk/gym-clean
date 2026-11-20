@@ -30,6 +30,11 @@
 // today's About lines and adds the same row when `onAbout` is set (the owner-tools switch lives
 // on the About screen, so it must stay reachable while owner mode is on).
 //
+// M14 task 21: rows to Settings → Apple Watch (`[data-watch-open]`, section "watch") and
+// Settings → AirPods (`[data-airpods-open]`, section "airpods"), after Health, each only with its
+// callback (app.ts passes them in the iPhone app; the PWA's sub-screens show one line).
+// Merged with M13d: both rows use settingsRowButton + notesMore like their neighbours.
+//
 // M13c task 14: Search next to the title (`[data-search-open]`, ../searchButton.ts) when
 // `onSearch` is set, and every section is a jump target: `id="settings-<key>"` (settingsSectionId)
 // + tabindex=-1. The search items for these sections are in ./settingsIndex.ts.
@@ -157,6 +162,10 @@ export type SettingsActions = {
   onMyGym?: (() => void) | undefined;
   /** M11: opens Settings → Health. Omitted → no Health section. */
   onHealth?: (() => void) | undefined;
+  /** M14: opens Settings → Apple Watch (route 'settings/watch'). Omitted → no Apple Watch section. */
+  onWatch?: (() => void) | undefined;
+  /** M14: opens Settings → AirPods (route 'settings/airpods'). Omitted → no AirPods section. */
+  onAirPods?: (() => void) | undefined;
   /** M12 slice 1c: opens the To-do list. With onWhatsNew: the To-dos section. */
   onTodos?: (() => void) | undefined;
   /** M12 slice 1c: replays this release's What's New tour. */
@@ -632,6 +641,24 @@ export function settingsScreen(props: SettingsProps, actions: SettingsActions): 
           'Health',
           settingsRowButton('trend', 'Health', 'data-health-open', () => actions.onHealth?.()),
           notesMore('health', 'Health', 'What the coach reads from Apple Health.'),
+        )
+      : null,
+    actions.onWatch
+      ? section(
+          'watch',
+          'timer',
+          'Apple Watch',
+          settingsRowButton('timer', 'Apple Watch', 'data-watch-open', () => actions.onWatch?.()),
+          notesMore('watch', 'Apple Watch', 'Remote, heart rate and Save to Apple Health.'),
+        )
+      : null,
+    actions.onAirPods
+      ? section(
+          'airpods',
+          'speaker',
+          'AirPods',
+          settingsRowButton('speaker', 'AirPods', 'data-airpods-open', () => actions.onAirPods?.()),
+          notesMore('airpods', 'AirPods', 'Head movement hints and counted reps.'),
         )
       : null,
     actions.onCoachSettings

@@ -6,6 +6,10 @@
 // The clock carries data-cam-rest-clock, NOT data-rest-clock: app.ts's tick queries the latter
 // for the Rest screen, and this panel is fed through `update()` instead.
 //
+// M14 task 20: the watch strip (src/ui/watch/hrLine.ts) under the next-set line: "Heart rate
+// 128 bpm", the ready line and the "Watch" / "Watch offline" chip, fed by `update({ hrLine,
+// watch })` like the slots (undefined leaves, null clears). Hidden without them.
+//
 // M13d task 40g (styling only): Start set is the main round-button pill and Close a secondary
 // round button with its word under it, in the same two columns, each at least its 1.16.2 box.
 
@@ -13,6 +17,7 @@ import { formatRest } from '../core/format';
 import { h } from './dom';
 import { iconButton } from './iconButton';
 import { midPill } from './midsetButtons';
+import { createWatchStrip, type HrLine, type WatchLink } from './watch/hrLine';
 import './handsfree.css';
 
 export type CameraRestPanelOptions = {
@@ -31,6 +36,10 @@ export type CameraRestUpdate = {
   coachTipEl?: HTMLElement | null;
   /** "Last set" Fix element (createLastSetCorrection().el); null empties, undefined leaves. */
   fixEl?: HTMLElement | null;
+  /** M14: `restHrView(...)`'s `bpm` / `recovery`; null clears, undefined leaves. */
+  hrLine?: HrLine | null;
+  /** M14: the watch link for the chip; null clears (no watch), undefined leaves. */
+  watch?: WatchLink | null;
 };
 
 export type CameraRestPanelHandle = {
@@ -62,6 +71,7 @@ export function createCameraRestPanel(opts: CameraRestPanelOptions): CameraRestP
   const next = h('p', { class: 'cam-rest-next', 'data-cam-rest': 'next' });
   const tipSlot = h('div', { class: 'cam-rest-slot', 'data-cam-rest': 'coach', hidden: true });
   const fixSlot = h('div', { class: 'cam-rest-slot', 'data-cam-rest': 'fix', hidden: true });
+  const strip = createWatchStrip();
 
   const startBtn = midPill({
     icon: 'play',
@@ -85,6 +95,7 @@ export function createCameraRestPanel(opts: CameraRestPanelOptions): CameraRestP
     h('p', { class: 'cam-rest-label' }, 'Rest'),
     clock,
     next,
+    strip.el,
     tipSlot,
     fixSlot,
     h('div', { class: 'cam-rest-actions' }, startBtn, closeBtn),
@@ -119,6 +130,8 @@ export function createCameraRestPanel(opts: CameraRestPanelOptions): CameraRestP
     if (u.nextLine !== undefined && next.textContent !== u.nextLine) next.textContent = u.nextLine;
     fill(tipSlot, u.coachTipEl);
     fill(fixSlot, u.fixEl);
+    if (u.hrLine !== undefined || u.watch !== undefined)
+      strip.set({ hrLine: u.hrLine, watch: u.watch });
   }
 
   function dispose(): void {

@@ -44,7 +44,13 @@ import type {
 } from '../types';
 import { estimateMinutes, fitToMinutes } from './estimate';
 import { programHash } from './plan';
-import { loadsArea, primaryInArea, trackingFor, type TrainerCatalog } from './swapCandidates';
+import {
+  coachCanPick,
+  loadsArea,
+  primaryInArea,
+  trackingFor,
+  type TrainerCatalog,
+} from './swapCandidates';
 
 type SlotKind = 'main' | 'accessory';
 type SlotDef = {
@@ -79,7 +85,10 @@ export type StarterTemplates = {
 /** The vendored templates, with the copy the starter-plan proposal shows. */
 export const STARTER_TEMPLATES = templatesJson;
 
-export type StarterCatalog = Pick<TrainerCatalog, 'exercises' | 'areaOf' | 'hasRule'>;
+export type StarterCatalog = Pick<
+  TrainerCatalog,
+  'exercises' | 'areaOf' | 'hasRule' | 'historyOnly'
+>;
 export type StarterGym = Pick<TrainerCatalog, 'canDo'>;
 
 export type StarterPlan = {
@@ -108,7 +117,12 @@ export function buildStarterPlan(
   const easy: readonly BodyArea[] = [...new Set(intake.easyOn)];
   const rx = templates.prescription[intake.goalKind];
   const sets = templates.sets[intake.experience];
-  const doable = catalog.exercises.filter((e) => gym.canDo(e.id));
+  const doable = catalog.exercises.filter((e) =>
+    coachCanPick(e.id, {
+      canDo: gym.canDo,
+      ...(catalog.historyOnly ? { historyOnly: catalog.historyOnly } : {}),
+    }),
+  );
   const worksEasy = (e: Exercise) => easy.some((a) => primaryInArea(e, a, catalog.areaOf));
   const helpsEasy = (e: Exercise) => easy.some((a) => loadsArea(e, a, catalog.areaOf));
   /** Exercise ids picked on earlier days of the plan. */

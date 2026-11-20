@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import programJson from '../../data/program.json';
 import { DEFAULT_EQUIPMENT, EXERCISES, trainerCatalog } from '../testkit/trainerCatalog';
-import { muscleOverlap, swapCandidates, trackingFor, type TrainerCatalog } from './swapCandidates';
+import { HISTORY_LIFTS } from '../exercises';
+import {
+  coachCanPick,
+  muscleOverlap,
+  swapCandidates,
+  trackingFor,
+  type TrainerCatalog,
+} from './swapCandidates';
 import type { BodyArea, Exercise, Program } from '../types';
 
 // The vendored catalog with his gym's default profile, wired like src/ui/app.ts (M10e).
@@ -261,6 +268,63 @@ describe('swapCandidates with kit needs (M10e)', () => {
         const out = swapCandidates(byId(p.exerciseId), CATALOG, { exclude: inDay });
         expect(out.length, `${d.id}: ${p.exerciseId}`).toBeGreaterThanOrEqual(1);
       }
+    }
+  });
+});
+
+// Decision 2026-11-18 ("Add to app"): the lifts vendored for his imported log are history and
+// Library exercises only. The coach never offers them (swaps, go-easy, focus blocks, starters).
+describe('history lifts (imported log)', () => {
+  const ALL_GYM = trainerCatalog([...DEFAULT_EQUIPMENT, 'leg-press', 'calf-machine']);
+  const areas: (BodyArea | undefined)[] = [
+    undefined,
+    'arms',
+    'shoulders',
+    'chest',
+    'back',
+    'legs',
+    'core',
+  ];
+
+  it('are never a swap candidate, with any area to avoid', () => {
+    for (const avoid of areas)
+      for (const e of exercises) {
+        const out = swapCandidates(e, ALL_GYM, {
+          ...(avoid ? { avoid } : {}),
+          exclude: [],
+          limit: Number.POSITIVE_INFINITY,
+        });
+        for (const c of out)
+          expect(HISTORY_LIFTS, `${e.id} → ${c.exercise.id}`).not.toContain(c.exercise.id);
+      }
+  });
+
+  it('the gym can still do them (the Library shows them), the coach just never picks them', () => {
+    for (const id of HISTORY_LIFTS) {
+      expect(ALL_GYM.canDo(id), id).toBe(true);
+      expect(coachCanPick(id, ALL_GYM), id).toBe(false);
+    }
+    expect(coachCanPick('Dumbbell_Bench_Press', ALL_GYM)).toBe(true);
+    // A gym without the kit: no pick either way.
+    expect(coachCanPick('Dumbbell_Bench_Press', trainerCatalog([]))).toBe(false);
+  });
+
+  it('the history list is data on the catalog: a catalog that says otherwise lets them in', () => {
+    const open: TrainerCatalog = { ...ALL_GYM, historyOnly: () => false };
+    const ids = swapCandidates(byId('Dumbbell_Bench_Press'), open, {
+      exclude: [],
+      limit: Number.POSITIVE_INFINITY,
+    }).map((c) => c.exercise.id);
+    expect(ids).toContain('Smith_Machine_Bench_Press');
+    expect(coachCanPick('Smith_Machine_Bench_Press', open)).toBe(true);
+  });
+
+  it("a history lift's own swaps work (same primary muscle, never another history lift)", () => {
+    const out = swapCandidates(byId('Smith_Machine_Bench_Press'), ALL_GYM, { exclude: [] });
+    expect(out.length).toBeGreaterThan(0);
+    for (const c of out) {
+      expect(c.exercise.primaryMuscles).toContain('chest');
+      expect(HISTORY_LIFTS).not.toContain(c.exercise.id);
     }
   });
 });

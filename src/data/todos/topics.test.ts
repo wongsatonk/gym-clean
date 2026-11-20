@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TodoStep, TodoTopic } from '../../core/types';
 import { DETECTOR_IDS, detectors } from '../../core/todo/detectors';
 import { isAppRoute } from '../../core/todo/routes';
+import { checkHealthCopy } from '../../core/health/copy';
 import { checkCopy } from '../../core/trainer/replies';
 import { RULES } from '../../core/exercises';
 import { TODO_TOPICS, TRAINER_KIT_DEFAULTS, topicsForRelease } from './topics';
@@ -29,8 +30,9 @@ function strings(t: TodoTopic): string[] {
 }
 
 describe('TODO_TOPICS', () => {
-  it('has the 12 topics of the SPEC table plus the 1.13.0 to 1.16.3 ones, in order, with their checkpoints', () => {
+  it('has the 12 topics of the SPEC table plus the 1.13.0 to 1.17.0 ones, in order, with their checkpoints', () => {
     expect(TODO_TOPICS.map((t) => [t.id, t.checkpoint])).toEqual([
+      ['wrist-ears', 'Checkpoint L'],
       ['easier-first-run', 'Checkpoint K4'],
       ['library-abs', 'Checkpoint K3'],
       ['one-arm-sets', 'Checkpoint K2'],
@@ -60,6 +62,7 @@ describe('TODO_TOPICS', () => {
       'one-arm-sets': '1.15.1',
       'library-abs': '1.16.0',
       'easier-first-run': '1.16.3',
+      'wrist-ears': '1.17.0',
     };
     for (const t of TODO_TOPICS) expect(t.since, t.id).toBe(since[t.id] ?? '1.12.0');
   });
@@ -75,30 +78,35 @@ describe('TODO_TOPICS', () => {
       'one-arm-sets',
       'library-abs',
       'easier-first-run',
+      'wrist-ears',
     ];
     expect(ids('1.13.0')).toEqual(
       TODO_TOPICS.map((t) => t.id).filter((id) => !after114.includes(id)),
     );
     expect(ids('1.13.4')).toEqual(ids('1.13.0'));
-    const after115 = ['published-look', 'one-arm-sets', 'library-abs', 'easier-first-run'];
+    const after115 = [
+      'published-look',
+      'one-arm-sets',
+      'library-abs',
+      'easier-first-run',
+      'wrist-ears',
+    ];
     expect(ids('1.14.0')).toEqual(
       TODO_TOPICS.map((t) => t.id).filter((id) => !after115.includes(id)),
     );
+    const not = (...out: string[]) =>
+      TODO_TOPICS.map((t) => t.id).filter((id) => !out.includes(id));
     expect(ids('1.15.0')).toEqual(
-      TODO_TOPICS.map((t) => t.id).filter(
-        (id) => !['one-arm-sets', 'library-abs', 'easier-first-run'].includes(id),
-      ),
+      not('one-arm-sets', 'library-abs', 'easier-first-run', 'wrist-ears'),
     );
-    expect(ids('1.15.1')).toEqual(
-      TODO_TOPICS.map((t) => t.id).filter(
-        (id) => id !== 'library-abs' && id !== 'easier-first-run',
-      ),
-    );
-    const upTo1162 = TODO_TOPICS.map((t) => t.id).filter((id) => id !== 'easier-first-run');
+    expect(ids('1.15.1')).toEqual(not('library-abs', 'easier-first-run', 'wrist-ears'));
+    const upTo1162 = not('easier-first-run', 'wrist-ears');
     expect(ids('1.16.0')).toEqual(upTo1162);
-    // Checkpoint K4 waits for 1.16.3 (main bumps APP_RELEASE in M13d task 30).
+    // The 1.16.x patches (1.16.1 Coach acts, 1.16.2 coach facts) add no topic.
     expect(ids('1.16.2')).toEqual(upTo1162);
-    expect(ids('1.16.3')).toEqual(TODO_TOPICS.map((t) => t.id));
+    // Checkpoint K4 comes with 1.16.3, Checkpoint L with 1.17.0.
+    expect(ids('1.16.3')).toEqual(not('wrist-ears'));
+    expect(ids('1.17.0')).toEqual(TODO_TOPICS.map((t) => t.id));
     expect(ids('1.11.0')).toEqual([]);
     // Data order is kept, and another list can be passed in.
     expect(topicsForRelease('1.12.0', [byId('trainer-kit-gym'), byId('resign')])).toEqual([
@@ -108,6 +116,7 @@ describe('TODO_TOPICS', () => {
 
   it('marks the iPhone-only topics native and only the re-sign topic recurring', () => {
     expect(TODO_TOPICS.filter((t) => t.platform === 'native').map((t) => t.id)).toEqual([
+      'wrist-ears',
       'coach-iphone',
       'health-week',
       'iphone-week',
@@ -178,6 +187,7 @@ describe('TODO_TOPICS', () => {
     expect(
       Object.fromEntries(TODO_TOPICS.map((t) => [t.id, autos(t).map((s) => s.detector)])),
     ).toEqual({
+      'wrist-ears': [],
       'easier-first-run': [],
       'library-abs': [],
       'one-arm-sets': ['oneSidedSet'],
@@ -218,6 +228,98 @@ describe('TODO_TOPICS', () => {
       'hrv',
     ]);
     expect(asks(byId('camera')).map((s) => s.id)).toContain('commit-landmarks');
+  });
+
+  describe('wrist and ears (1.17.0, Checkpoint L)', () => {
+    const topic = byId('wrist-ears');
+    const step = (id: string) => asks(topic).find((s) => s.id === id);
+    const text = (id: string) => `${step(id)?.title} ${step(id)?.why ?? ''}`;
+
+    it('is iPhone-only, titled as in the plan, ask steps only (no new detector), no decisions', () => {
+      expect(topic.title).toBe('Wrist and ears');
+      expect(topic.checkpoint).toBe('Checkpoint L');
+      expect(topic.since).toBe('1.17.0');
+      expect(topic.platform).toBe('native');
+      expect(topic.recurring).toBeUndefined();
+      // The whole to-do list is owner-only (M13); the topic itself needs no flag.
+      expect(topic.owner).toBeUndefined();
+      expect(autos(topic)).toEqual([]);
+      for (const s of asks(topic)) {
+        expect(s.setting, s.id).toBeUndefined();
+        expect(s.note, s.id).toBe('optional');
+      }
+    });
+
+    it('asks the SPEC Checkpoint L list in order, ending with the head clips and anything off', () => {
+      expect(asks(topic).map((s) => [s.id, s.options.map((o) => o.id), s.multi, s.tryIt])).toEqual([
+        ['phone-place', ['pocket', 'floor', 'neither', 'notYet'], true, 'today'],
+        ['watch-buttons', ['yes', 'mostly', 'no'], undefined, 'today'],
+        ['haptics', ['both', 'one', 'neither'], undefined, undefined],
+        ['walk-away', ['yes', 'mostly', 'no', 'untried'], undefined, undefined],
+        ['queued-taps', ['yes', 'some', 'no', 'untried'], undefined, undefined],
+        ['hr-rest', ['yes', 'mostly', 'no'], undefined, 'settings/watch'],
+        ['back-down', ['right', 'early', 'late', 'notSeen'], undefined, undefined],
+        ['health-sheet', ['yes', 'no', 'notYet'], undefined, undefined],
+        ['save-off', ['asExpected', 'workout', 'noHr', 'notYet'], undefined, 'settings/watch'],
+        ['save-on', ['yes', 'no', 'notYet'], undefined, 'settings/watch'],
+        ['whoop-double', ['no', 'yes', 'noWhoop', 'notYet'], undefined, undefined],
+        ['head-hints', ['yes', 'missed', 'extra', 'untried'], undefined, 'settings/airpods'],
+        ['head-counts', ['none', 'few', 'many', 'untried'], undefined, 'settings/airpods'],
+        ['head-clips', ['all', 'some', 'notYet'], undefined, 'settings/headclip'],
+        ['anything-off', ['nothing', 'something'], undefined, undefined],
+      ]);
+    });
+
+    it('covers pocket vs floor, the watch buttons incl. Next arm, and both haptics', () => {
+      expect(text('phone-place')).toMatch(/pocket/i);
+      expect(text('phone-place')).toMatch(/floor/i);
+      expect(text('phone-place')).toMatch(/unlocked/i);
+      for (const w of [/Set done/, /Start now/, /Pause/, /Next arm/])
+        expect(text('watch-buttons')).toMatch(w);
+      expect(text('haptics')).toMatch(/10 s/);
+      expect(text('haptics')).toMatch(/rest ends/i);
+    });
+
+    it('covers walking away, taps queued out of reach, and the back-down line timing', () => {
+      expect(text('walk-away')).toMatch(/walk(ed)? away/i);
+      expect(text('queued-taps')).toMatch(/out of reach/i);
+      expect(text('back-down')).toContain('Heart rate back down');
+      expect(step('back-down')?.options.map((o) => o.label)).toEqual([
+        'About right',
+        'Too early',
+        'Too late',
+        "Didn't see it",
+      ]);
+    });
+
+    it('covers the Health sheet, Save off (no workout, heart rate still there), Save on and WHOOP', () => {
+      expect(text('health-sheet')).toMatch(/first watch workout/i);
+      expect(text('save-off')).toMatch(/Save to Apple Health off/);
+      expect(text('save-off')).toMatch(/no workout/i);
+      expect(text('save-off')).toMatch(/heart rate/i);
+      expect(text('save-on')).toMatch(/Save to Apple Health on/);
+      expect(text('whoop-double')).toMatch(/WHOOP/);
+      expect(text('whoop-double')).toMatch(/twice/i);
+    });
+
+    it('covers head hints (looking around vs still), head counts and the owner clip recorder', () => {
+      expect(text('head-hints')).toMatch(/look(ed)? around/i);
+      expect(text('head-hints')).toMatch(/still/i);
+      expect(text('head-counts')).toMatch(/calf raise/i);
+      expect(text('head-counts')).toMatch(/shrug/i);
+      // The recorder is the owner-only surface (OwnerSurface 'headClip'); to-dos are owner-only.
+      expect(text('head-clips')).toMatch(/Record head/);
+      expect(text('head-clips')).toMatch(/clean/i);
+      expect(text('head-clips')).toMatch(/mistakes/i);
+      // The way there names a real button: Settings → AirPods → "Record head-motion clip".
+      expect(text('head-clips')).toMatch(/Settings, AirPods, Record head-motion clip\./);
+      expect(text('head-clips')).not.toMatch(/Owner tools/);
+    });
+
+    it('says "you", never he or she; heart-rate wording passes the M11 list too', () => {
+      expect(strings(topic).join(' ')).not.toMatch(/\b(he|his|him|she|her|hers|wife|husband)\b/i);
+      for (const s of strings(topic)) expect(checkHealthCopy(s), s).toEqual({ ok: true, hits: [] });
+    });
   });
 
   describe('easier first run (1.16.3, Checkpoint K4)', () => {

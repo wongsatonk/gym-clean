@@ -56,3 +56,10 @@
   position: sticky;
   z-index: 2;
 }
+
+/* M14 task 20: the watch strip (src/ui/watch/watch.css) under +30 s, centred; it wraps onto a
+   second line rather than overflowing a narrow phone. */
+.rest .watch-strip {
+  align-self: stretch;
+  justify-content: center;
+}

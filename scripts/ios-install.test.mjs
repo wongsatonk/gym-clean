@@ -3,7 +3,7 @@
 // Made-up device data only (no real names or ids).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseArgs, pickDevice, signingProblems } from './ios-install.mjs';
+import { parseArgs, pickDevice, signingProblems, sourceTree } from './ios-install.mjs';
 
 const dev = (
   id,
@@ -106,5 +106,18 @@ describe('signingProblems', () => {
       ).join(),
       /DEVELOPMENT_TEAM is not set/,
     );
+  });
+});
+
+describe('sourceTree (the GymSourceTree stamp both apps carry)', () => {
+  const sha = 'a'.repeat(40);
+  it('is the commit, marked when the tree is dirty', () => {
+    assert.equal(sourceTree(sha, false), sha);
+    assert.equal(sourceTree(sha, true), `${sha}-dirty`);
+  });
+  it('never passes odd text on to xcodebuild', () => {
+    assert.equal(sourceTree('', false), 'unknown');
+    assert.equal(sourceTree(undefined, true), 'unknown-dirty');
+    assert.equal(sourceTree('abc; rm -rf /', false), 'unknown');
   });
 });

@@ -5822,6 +5822,308 @@ async function m13d(browser, only) {
   if (!only || only === 'reduced') await m13dReduced(browser);
 }
 
+// ------------------------------------------------- M14 verify (task 31): Wrist and ears, 1.17.0
+// The wired app at 390×844 (DPR 2), clock on Fri 13 Nov 2026 18:00, fresh DB with the e2e
+// defaults (intake skipped, no warm-ups, permission catch-up seen for 1.17.0), speech + wake lock
+// mocked, the fake GymWatch / GymHeadMotion bridges from src/native (Node strips their types).
+// Every off-device request is aborted and recorded. All data is made up.
+const M14_RELEASE = '1.17.0';
+
+async function m14Phone(browser, { owner = false, watch = { status: 'reachable' }, head = { authorization: 'granted' }, settings = {} } = {}) {
+  const { installFakeWatch } = await import('../src/native/fakeWatch.ts');
+  const { installFakeHeadMotion } = await import('../src/native/fakeHeadMotion.ts');
+  const p = await m13dPhone(browser);
+  const { page } = p;
+  await page.addInitScript(({ ownerOn, release, rows }) => {
+    const proto = IDBFactory.prototype;
+    const open = proto.open;
+    let fresh = false;
+    proto.open = function (name, version) {
+      const req = version === undefined ? open.call(this, name) : open.call(this, name, version);
+      if (name !== 'gym-clean') return req;
+      req.addEventListener('upgradeneeded', (e) => { if (e.oldVersion === 0) fresh = true; });
+      req.addEventListener('success', () => {
+        if (!fresh) return;
+        const db = req.result;
+        if (!db.objectStoreNames.contains('settings')) return;
+        fresh = false;
+        const store = db.transaction('settings', 'readwrite').objectStore('settings');
+        store.put({ key: 'intakeSkipped', value: Date.now() });
+        store.put({ key: 'permissionCatchUp', value: release });
+        store.put({ key: 'trainerKit', value: { warmups: 'off' } });
+        if (ownerOn) store.put({ key: 'ownerMode', value: { on: true, setAt: Date.now(), by: 'existing' } });
+        for (const [key, value] of Object.entries(rows)) store.put({ key, value });
+      });
+      return req;
+    };
+  }, { ownerOn: owner, release: M14_RELEASE, rows: settings });
+  if (watch) await page.addInitScript(installFakeWatch, watch);
+  if (head) await page.addInitScript(installFakeHeadMotion, head);
+  return p;
+}
+
+const m14Watch = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__gymCleanFakeWatch)));
+const m14LastSnap = async (page) => (await m14Watch(page)).snapshots.at(-1);
+/** The watch's hello with its clock = the page clock (offset 0). */
+const m14Hello = (page, access) => page.evaluate(({ access, v }) =>
+  window.__gymCleanFakeWatchDeliver({ kind: 'hello', watchNow: Date.now(), appVersion: v, healthAccess: access }), { access, v: M14_RELEASE });
+const m14Hr = (page, bpms) => page.evaluate((list) => {
+  const now = Date.now();
+  window.__gymCleanFakeWatchDeliver({ kind: 'hr', samples: list.map((bpm, i) => ({ t: now - (list.length - 1 - i) * 1000, bpm })) });
+}, bpms);
+
+async function m14Shot(p, name, extra = {}, opts = {}) {
+  await p.page.waitForTimeout(opts.wait ?? 450);
+  const sizes = await m13cSizes(p.page, opts.scope);
+  await shot(p.page, p.log, `m14-verify-${name}`, { sizes, ...extra });
+}
+
+/** Waits until the app listens to the watch and sent the idle snapshot; the watch says hello. */
+async function m14LinkUp(page, access = 'granted') {
+  await pollUntil(async () => {
+    const s = await m14Watch(page);
+    return s.calls.includes('addListener:message') && s.snapshots.length > 0;
+  }, 15_000);
+  const idle = await m14LastSnap(page);
+  await m14Hello(page, access);
+  return idle;
+}
+
+async function m14Rest(browser) {
+  const p = await m14Phone(browser, { settings: { watch: { hrInApp: true, recoveryHint: true, sayRecovery: true, saveToHealth: false } } });
+  const { page } = p;
+  const flow = { flow: 'm14-rest-watch' };
+  await page.goto(BASE + '/');
+  await page.locator('main[data-screen="today"]').waitFor();
+  flow.idle = await m14LinkUp(page);
+  await page.getByRole('button', { name: /Push A/ }).first().click();
+  await page.getByRole('button', { name: 'Start workout' }).click();
+  await page.getByRole('heading', { name: 'Dumbbell Bench Press' }).waitFor();
+  await pollUntil(async () => (await m14LastSnap(page))?.phase === 'exercise', 10_000);
+  const ex = await m14LastSnap(page);
+  flow.exerciseSnap = { phase: ex.phase, dayName: ex.dayName, current: ex.current, next: ex.next, settings: ex.settings };
+  flow.exerciseScrollY = await page.evaluate(() => Math.round(scrollY));
+  await m14Shot(p, 'exercise-watch', { snap: flow.exerciseSnap, scrollY: flow.exerciseScrollY, chip: await page.locator('[data-watch-chip]').allTextContents() });
+  await page.clock.runFor(20_000);
+  await m14Hr(page, [130, 135, 140, 138, 132]);
+  await page.evaluate((rev) => window.__gymCleanFakeWatchDeliver({ kind: 'event', event: { id: 'v-done-1', type: 'SET_DONE', basedOnRev: rev, watchT: Date.now() } }), ex.rev);
+  await page.locator('[data-rest-clock]').waitFor();
+  await pollUntil(async () => (await m14Watch(page)).acks.flat().includes('v-done-1'), 10_000);
+  await m14Hr(page, [128]);
+  await page.locator('[data-watch-strip] [data-hr-bpm]').first().waitFor();
+  const strip = page.locator('[data-watch-strip]').first();
+  const stripInfo = async () => ({
+    bpm: (await strip.locator('[data-hr-bpm]').textContent())?.trim(),
+    chip: (await strip.locator('[data-watch-chip]').textContent().catch(() => null))?.trim(),
+    ready: (await strip.locator('[data-hr-ready]').textContent().catch(() => null))?.trim(),
+    clockPx: await page.locator('[data-rest-clock]').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize)),
+    stripText: (await strip.innerText()).replace(/\s+/g, ' '),
+    restSnap: (await m14LastSnap(page))?.phase,
+    scrollY: await page.evaluate(() => Math.round(scrollY)),
+  });
+  flow.restHr = await stripInfo();
+  await m14Shot(p, 'rest-hr-watch', flow.restHr);
+  // The same Rest from the top (where a phone user lands after scrolling up), for the clock.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await m14Shot(p, 'rest-hr-watch-top', { clockPx: flow.restHr.clockPx });
+  await page.clock.runFor(50_000);
+  await m14Hr(page, [112, 111, 110, 110, 110]);
+  await pollUntil(async () => ((await strip.locator('[data-hr-ready]').textContent()) ?? '').trim().length > 0, 10_000);
+  flow.restRecovery = await stripInfo();
+  await m14Shot(p, 'rest-hr-recovery', flow.restRecovery);
+  await page.evaluate(() => window.__gymCleanFakeWatchSetStatus('notReachable'));
+  await page.waitForTimeout(600);
+  flow.restOffline = await stripInfo();
+  await m14Shot(p, 'rest-watch-offline', flow.restOffline);
+  // Scroll check: where Rest opens after a phone Set done vs a watch Set done, both from the
+  // same Exercise scroll position (DOM clicks, so Playwright doesn't scroll anything itself).
+  await page.evaluate(() => window.__gymCleanFakeWatchSetStatus('reachable'));
+  const domClick = (name) => page.evaluate((name) => [...document.querySelectorAll('button')]
+    .find((b) => b.getAttribute('aria-label') === name || b.textContent.trim() === name)?.click(), name);
+  const toExercise = async () => {
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /Start (next )?set/.test(b.textContent))?.click());
+    await page.getByRole('button', { name: 'Set done' }).waitFor();
+    await page.clock.runFor(20_000);
+    await page.evaluate(() => window.scrollTo(0, 63));
+    await page.waitForTimeout(300);
+  };
+  await toExercise();
+  await domClick('Set done');
+  await page.locator('[data-rest-clock]').waitFor();
+  await page.waitForTimeout(600);
+  flow.restScrollAfterPhoneSetDone = await page.evaluate(() => Math.round(scrollY));
+  await toExercise();
+  await pollUntil(async () => (await m14LastSnap(page))?.phase === 'exercise', 10_000);
+  const ex3 = await m14LastSnap(page);
+  await page.evaluate((rev) => window.__gymCleanFakeWatchDeliver({ kind: 'event', event: { id: 'v-done-3', type: 'SET_DONE', basedOnRev: rev, watchT: Date.now() } }), ex3.rev);
+  await page.locator('[data-rest-clock]').waitFor();
+  await page.waitForTimeout(600);
+  flow.restScrollAfterWatchSetDone = await page.evaluate(() => Math.round(scrollY));
+  flow.savedSets = (await m13dRows(page, 'sets')).map((r) => ({ setIndex: r.setIndex, reps: r.reps, hr: r.hr }));
+  flow.watchCalls = [...new Set((await m14Watch(page)).calls)];
+  flow.spoken = await page.evaluate(() => window.__spoken);
+  flow.offsite = p.offsite;
+  flow.console = [...p.log];
+  results.push(flow);
+  await p.ctx.close();
+}
+
+async function m14Settings(browser) {
+  const p = await m14Phone(browser, { owner: true, head: { authorization: 'prompt' } });
+  const { page } = p;
+  const flow = { flow: 'm14-settings' };
+  await page.goto(BASE + '/');
+  await page.locator('main[data-screen="today"]').waitFor();
+  await m14LinkUp(page, 'notAsked');
+  await page.locator('[data-tab="settings"]').tap();
+  await page.locator('main[data-screen="settings"]').waitFor();
+  await page.locator('[data-watch-open]').scrollIntoViewIfNeeded();
+  await m14Shot(p, 'settings-rows', { rows: await page.locator('[data-watch-open], [data-airpods-open]').allTextContents() });
+
+  // Settings → Apple Watch.
+  await page.locator('[data-watch-open]').tap();
+  const watch = page.locator('main[data-screen="watch-settings"]');
+  await watch.waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const switches = () => watch.locator('[role="switch"]').evaluateAll((els) =>
+    els.map((e) => `${e.getAttribute('data-setting')}=${e.getAttribute('aria-checked')} ${Math.round(e.getBoundingClientRect().height)}px`));
+  flow.watch = {
+    status: await watch.locator('[data-watch-status]').getAttribute('data-watch-status').catch(() => null),
+    health: await watch.locator('[data-watch-health]').getAttribute('data-watch-health').catch(() => null),
+    switches: await switches(),
+    eitherWay: (await watch.locator('[data-watch-either-way]').textContent().catch(() => null))?.trim(),
+    keepUnlocked: (await watch.locator('[data-watch-keep-unlocked]').textContent().catch(() => null))?.trim(),
+  };
+  await m14Shot(p, 'settings-watch', flow.watch, { scope: 'main[data-screen="watch-settings"]' });
+  const snapsBefore = (await m14Watch(page)).snapshots.length;
+  await watch.locator('[data-setting="watch-save-health"]').scrollIntoViewIfNeeded();
+  await watch.locator('[data-setting="watch-save-health"]').tap();
+  await watch.locator('[data-watch-save-explain]').waitFor();
+  flow.saveExplain = (await watch.locator('[data-watch-save-explain]').innerText()).replace(/\s+/g, ' ');
+  await m14Shot(p, 'settings-watch-save-explain', { explain: flow.saveExplain }, { scope: 'main[data-screen="watch-settings"]' });
+  await watch.locator('[data-watch-save-confirm]').tap();
+  await pollUntil(async () => (await m14Watch(page)).snapshots.length > snapsBefore, 10_000);
+  flow.saveOn = {
+    switches: await switches(),
+    eitherWay: (await watch.locator('[data-watch-either-way]').textContent().catch(() => null))?.trim(),
+    snapSettings: (await m14LastSnap(page)).settings,
+    watchCalls: [...new Set((await m14Watch(page)).calls)],
+    stored: await m13dSetting(page, 'watch'),
+  };
+  await m14Shot(p, 'settings-watch-save-on', flow.saveOn, { scope: 'main[data-screen="watch-settings"]' });
+  await m14Hello(page, 'denied');
+  await watch.locator('[data-watch-health="denied"]').waitFor({ timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => window.scrollTo(0, 0));
+  flow.denied = (await watch.locator('[data-watch-health]').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  await m14Shot(p, 'settings-watch-denied', { denied: flow.denied }, { scope: 'main[data-screen="watch-settings"]' });
+  await page.getByRole('button', { name: 'Back' }).first().tap();
+  await page.locator('main[data-screen="settings"]').waitFor();
+
+  // Settings → AirPods: why page before the permission call, then the switches + owner row.
+  await page.locator('[data-airpods-open]').scrollIntoViewIfNeeded();
+  await page.locator('[data-airpods-open]').tap();
+  const air = page.locator('main[data-screen="airpods-settings"]');
+  await air.waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  flow.airpodsOff = { status: await air.locator('[data-airpods-status]').getAttribute('data-airpods-status').catch(() => null),
+    switches: await air.locator('[role="switch"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-setting')}=${e.getAttribute('aria-checked')}`)),
+    headClipRow: await air.locator('[data-airpods-head-clip]').count() };
+  await m14Shot(p, 'settings-airpods-off', flow.airpodsOff, { scope: 'main[data-screen="airpods-settings"]' });
+  await air.locator('[data-setting="airpods-on"]').tap();
+  await air.locator('[data-airpods-why]').waitFor();
+  flow.why = { text: (await air.locator('[data-airpods-why]').innerText()).replace(/\s+/g, ' '),
+    callsBefore: [...(await page.evaluate(() => window.__gymCleanFakeHeadMotion.calls))],
+    prompts: await page.evaluate(() => window.__gymCleanFakeHeadMotion.prompts) };
+  await m14Shot(p, 'settings-airpods-why', flow.why, { scope: 'main[data-screen="airpods-settings"]' });
+  await air.locator('[data-airpods-why-continue]').tap();
+  await air.locator('[data-setting="airpods-on"][aria-checked="true"]').waitFor();
+  flow.airpodsOn = { switches: await air.locator('[role="switch"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-setting')}=${e.getAttribute('aria-checked')}`)),
+    prompts: await page.evaluate(() => window.__gymCleanFakeHeadMotion.prompts),
+    headClipRow: (await air.locator('[data-airpods-head-clip]').textContent().catch(() => null))?.trim(),
+    stored: await m13dSetting(page, 'headMotion') };
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await m14Shot(p, 'settings-airpods-on', flow.airpodsOn, { scope: 'main[data-screen="airpods-settings"]' });
+  await air.locator('[data-airpods-head-clip]').scrollIntoViewIfNeeded();
+  flow.headClipBox = await air.locator('[data-airpods-head-clip]').evaluate((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)} top ${Math.round(r.top)}`; });
+  await m14Shot(p, 'settings-airpods-headclip-row', { box: flow.headClipBox }, { scope: 'main[data-screen="airpods-settings"]' });
+  await air.locator('[data-airpods-head-clip]').tap();
+  await page.locator('main[data-screen="airpods-settings"]').waitFor({ state: 'detached' });
+  await page.waitForTimeout(400);
+  flow.headClipScreen = await page.locator('main').first().getAttribute('data-screen');
+  await m14Shot(p, 'headclip-recorder', { screen: flow.headClipScreen });
+  await page.getByRole('button', { name: 'Back' }).first().tap();
+  await air.waitFor();
+  flow.backToAirPods = true;
+
+  // Self-check: the two new rows.
+  await page.getByRole('button', { name: 'Back' }).first().tap();
+  await page.locator('main[data-screen="settings"]').waitFor();
+  await page.locator('[data-selfcheck-open]').scrollIntoViewIfNeeded();
+  await page.locator('[data-selfcheck-open]').tap();
+  await page.locator('[data-selfcheck-summary]').waitFor();
+  await pollUntil(async () => !/Checking/.test(await page.locator('[data-selfcheck-summary]').innerText()), 45_000, 500);
+  flow.selfCheck = { summary: (await page.locator('[data-selfcheck-summary]').innerText()).replace(/\s+/g, ' '),
+    rows: await page.locator('[data-check]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check')}: ${e.innerText.replace(/\s+/g, ' ').slice(0, 90)}`)) };
+  await page.locator('[data-check="watch"]').scrollIntoViewIfNeeded().catch(() => {});
+  await m14Shot(p, 'selfcheck', flow.selfCheck);
+  flow.headCalls = [...new Set(await page.evaluate(() => window.__gymCleanFakeHeadMotion.calls))];
+  flow.offsite = p.offsite;
+  flow.console = [...p.log];
+  results.push(flow);
+  await p.ctx.close();
+}
+
+async function m14Tour(browser) {
+  const p = await m14Phone(browser, { owner: true });
+  const { page } = p;
+  const flow = { flow: 'm14-tour', pages: [] };
+  await page.goto(BASE + '/');
+  await page.locator('main').first().waitFor();
+  await page.waitForTimeout(1500);
+  const t0 = new Date(2026, 10, 11, 18, 0, 0).getTime();
+  await page.evaluate((t0) => new Promise((res, rej) => {
+    const o = indexedDB.open('gym-clean');
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => {
+      const tx = o.result.transaction(['sessions', 'sets', 'settings'], 'readwrite');
+      tx.objectStore('settings').put({ key: 'whatsNew', value: { seenRelease: '1.16.3' } });
+      tx.objectStore('sessions').put({ sessionId: 's1', dayId: 'push-a', startedAt: t0, endedAt: t0 + 2_400_000, setsDone: 1, totalVolumeKg: 0, restOverruns: 0 });
+      tx.objectStore('sets').put({ sessionId: 's1', exerciseId: 'Dumbbell_Bench_Press', setIndex: 0, reps: 10, weightKg: 20, startedAt: t0 + 60_000, endedAt: t0 + 90_000 });
+      tx.oncomplete = () => { o.result.close(); res(true); };
+      tx.onerror = () => rej(tx.error);
+    };
+  }), t0);
+  await page.reload();
+  const tour = page.locator('[data-tour="whats-new"]');
+  await tour.waitFor({ timeout: 15_000 });
+  for (let i = 1; i <= 8; i++) {
+    const c = (await tour.locator('[data-wn="count"]').textContent().catch(() => null))?.trim();
+    const title = (await tour.locator('[data-wn="title"]').first().textContent().catch(() => ''))?.trim();
+    const version = (await tour.locator('[data-wn="version"]').textContent().catch(() => null))?.trim();
+    const text = (await tour.innerText()).replace(/\s+/g, ' ').slice(0, 500);
+    flow.pages.push({ c, title, version, text });
+    await page.waitForTimeout(350);
+    await m14Shot(p, `whats-new-${i}`, { count: c, title, version }, { scope: '[data-tour="whats-new"]' });
+    const next = tour.locator('[data-wn="next"]');
+    if (!(await next.count())) break;
+    const label = (await next.textContent())?.trim() ?? '';
+    flow.nextLabel = label;
+    if (/done/i.test(label)) break;
+    await next.click();
+    await page.waitForTimeout(300);
+  }
+  flow.offsite = p.offsite;
+  flow.console = [...p.log];
+  results.push(flow);
+  await p.ctx.close();
+}
+
+async function m14(browser, only) {
+  if (!only || only === 'rest') await m14Rest(browser);
+  if (!only || only === 'settings') await m14Settings(browser);
+  if (!only || only === 'tour') await m14Tour(browser);
+}
+
 const milestone = (process.argv[2] ?? 'm4').replace(/^--/, '');
 ensureFakeCamera();
 mkdirSync(OUT, { recursive: true });
@@ -5866,6 +6168,7 @@ try {
   else if (milestone === 'm13c') await m13c(browser, process.argv[3]);
   else if (milestone === 'm1152') await m1152(browser, process.argv[3]);
   else if (milestone === 'm13d') await m13d(browser, process.argv[3]);
+  else if (milestone === 'm14') await m14(browser, process.argv[3]);
   else throw new Error(`unknown milestone ${milestone}`);
   await browser.close();
   console.log(JSON.stringify(results, null, 2));

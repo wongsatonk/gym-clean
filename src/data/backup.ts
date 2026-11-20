@@ -33,6 +33,10 @@
  * Permission catch-up (M13): the settings row 'permissionCatchUp' is phone-only (never backed up,
  * a restore keeps this phone's row); the 'onboarding' row rides along.
  *
+ * Wrist and ears (M14): sets carry the optional per-set `hr` (watch heart rate summary) and
+ * `head` (AirPods numbers), backed up like the rest of the set and checked field by field; raw
+ * samples and frames are never stored. The settings rows 'watch' and 'headMotion' ride along.
+ *
  * Units and text size (M13d): the settings rows 'lengthUnit' and 'textSize' are plain rows (backed
  * up and restored like 'unit'). A file from before 1.16.3 has neither: after its restore the
  * length unit follows the restored weight unit and the text size is 'standard'.
@@ -341,6 +345,21 @@ const sides: Check = (v) =>
   Object.entries(v).every(
     ([k, c]) => (k === 'right' || k === 'left') && isObj(c) && count(c.reps) && count(c.partials),
   );
+/** M14 `SetLog.hr`: whole-number-ish bpm ≥ 0 and an integer sample count (all three required). */
+const hr: Check = (v) =>
+  isObj(v) &&
+  count(v.avgBpm) &&
+  count(v.maxBpm) &&
+  typeof v.samples === 'number' &&
+  Number.isInteger(v.samples) &&
+  v.samples >= 0;
+const intCount: Check = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+/** M14 `SetLog.head`: optional `stillPct` (0–100), `hints` and `counted` (integers ≥ 0). */
+const head: Check = (v) =>
+  isObj(v) &&
+  (v.stillPct === undefined || (count(v.stillPct) && (v.stillPct as number) <= 100)) &&
+  (v.hints === undefined || intCount(v.hints)) &&
+  (v.counted === undefined || intCount(v.counted));
 
 const MACROS = { kcal: num, proteinG: num, 'carbsG?': num, 'fatG?': num };
 
@@ -369,6 +388,8 @@ const ROW_SHAPES: Record<BackupTable, Record<string, Check>> = {
     'effort?': str,
     'warmup?': bool,
     'sides?': sides,
+    'hr?': hr,
+    'head?': head,
     startedAt: num,
     endedAt: num,
   },

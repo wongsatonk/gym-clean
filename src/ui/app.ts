@@ -295,7 +295,7 @@ import {
 } from './shareMonth';
 import { saveFile } from './saveFile';
 import { ONE_SIDED_COPY, otherSide } from '../core/exercises/oneSided';
-import { oneSidedView } from './oneArm';
+import { oneSidedView, sideOfTurn, speakSideSwitch } from './oneArm';
 import { APP_NAME } from '../core/brand';
 import { reducedMotion, screenEntrance, type EnterDir } from './motion';
 import { undoToast, type UndoToast } from './coach/undoToast';
@@ -390,6 +390,15 @@ import { createCoachVoiceSettings } from './coachVoiceSettings';
 import { createFuel } from './fuel/fuelController';
 import { createFoodVisionHost } from './fuel/foodVisionHost';
 import { createHealthHost } from './healthHost';
+import { createWatchHost } from './watchHost';
+import { createHeadHost } from './headHost';
+import type { HeadMotion, HeadMotionAuthorization } from '../native/headMotion';
+import { airpodsSettingsScreen, type AirPodsAvailability } from './screens/airpodsSettings';
+import { headClipScreen, type HeadClipScreen } from './screens/headClip';
+import { clipFolderFromName } from './screens/headClipFile';
+import { HEAD_RULES } from '../core/exercises/headRules';
+import type { RestView } from './screens/rest';
+import { watchSettingsScreen } from './screens/watchSettings';
 import { isAppRoute } from '../core/todo/routes';
 import type {
   AppRoute,
@@ -453,6 +462,15 @@ type View =
   // M12 slice 2: Settings → Coach, Reminders, and the dev-only Coach eval (iPhone app).
   | { screen: 'coachSettings' }
   | { screen: 'reminders' }
+  // M14: Settings → Apple Watch, AirPods (with the motion answer read when opened), head clips.
+  | { screen: 'watchSettings' }
+  | {
+      screen: 'airpodsSettings';
+      availability: AirPodsAvailability;
+      authorization: HeadMotionAuthorization | null;
+      asking: boolean;
+    }
+  | { screen: 'headClip' }
   | { screen: 'brainEval' }
   // M13: Settings → About and its open-source credits; the first-launch flow.
   | { screen: 'about' }
@@ -512,6 +530,7 @@ export function mountApp(root: HTMLElement): void {
     timer: ReturnType<typeof setTimeout> | undefined;
   } | null = null;
   let libIndex: SearchIndex | null = null;
+  let headClipEl: HeadClipScreen | null = null;
   let libDoneIds: ReadonlySet<string> = new Set();
   /** One counter for every Library, so a late personal result never matches a newer Library. */
   let libSeq = 0;
@@ -875,7 +894,11 @@ export function mountApp(root: HTMLElement): void {
         areaLabel: bodyAreaLabel,
         muscleLabel,
       }),
-      ...settingsSearchItems({ owner: ownerOn() }),
+      ...settingsSearchItems({
+        owner: ownerOn(),
+        // The iPhone app's sections (Health, Watch, AirPods, Reminders) aren't on the web.
+        has: (k) => Boolean(native) || !['health', 'watch', 'airpods', 'reminders'].includes(k),
+      }),
       ...learnSearchItems(LEARN_CARDS),
     ]);
   }
@@ -1293,8 +1316,7 @@ export function mountApp(root: HTMLElement): void {
     history: SetLog[];
   } | null = null;
   // M4e Rest: the mounted Rest screen's cheap per-tick updater (clock + ring).
-  let restView: { update(remainingMs: number, targetMs: number): void; dispose(): void } | null =
-    null;
+  let restView: RestView | null = null;
   // Hands-free (M5c): the exercise the open camera counts, and the pre-roll for the next set.
   let cameraExerciseId: string | null = null;
   // The hands-free setting the open camera was created with (Settings can't change it mid-camera).
@@ -1317,8 +1339,11 @@ export function mountApp(root: HTMLElement): void {
             speakPlacement: !placementSpoken.has(exerciseId),
             recorder,
             // The reducer ignores this outside an active, unpaused set.
-            onCount: (reps: number, partials: number) =>
-              dispatch({ type: 'SET_COUNTED', reps, partials }),
+            onCount: (reps: number, partials: number) => {
+              const before = view.screen === 'session' ? view.s.reps : 0;
+              dispatch({ type: 'SET_COUNTED', reps, partials });
+              if (reps > before) headHost.cameraRep(); // M14: a held head hint may go now
+            },
             // M5: every cue fired so far this set (ids); the reducer scores it at Set done.
             onFocus: (cues: FocusCueId[]) => dispatch({ type: 'SET_FOCUS', cues }),
             onSetDone: () => {
@@ -1341,6 +1366,7 @@ export function mountApp(root: HTMLElement): void {
       openLoggedSet(); // before the camera writes frames
     }
     root.append(camera.el);
+    headHost.cameraChanged(); // M14: the camera counts now; AirPods only hint
     syncCamera(); // before start(), so the camera knows the phase from its first frame
     void camera.start();
   }
@@ -1436,10 +1462,14 @@ export function mountApp(root: HTMLElement): void {
   }
 
   /** Hands-free rest panel on the camera: clock, next set, coach tip and Fix. */
-  function updateCameraRest(s: SessionState): void {
+  function updateCameraRest(
+    s: SessionState,
+    ws: ReturnType<typeof watchHost.restStrip> | null = null,
+  ): void {
     if (!camera || s.phase !== 'rest') return;
     const p = currentPlanned(s);
     camera.setRest({
+      ...(ws ? { hrLine: ws.hrLine, watch: ws.watch } : {}),
       restMs: s.restTargetSec * 1000 - restElapsedMs(s, now()),
       nextLine: (() => {
         const warm = currentWarmup(s);
@@ -1471,6 +1501,7 @@ export function mountApp(root: HTMLElement): void {
     camera?.stop();
     camera = null;
     cameraExerciseId = null;
+    headHost.cameraChanged(); // M14: AirPods may count again
     render();
   }
 
@@ -1486,6 +1517,11 @@ export function mountApp(root: HTMLElement): void {
       photosView = null;
     }
     if (view.screen !== 'intake') intakeEl = null;
+    // M14: leaving the head-clip recorder stops it and drops its frames.
+    if (view.screen !== 'headClip' && headClipEl) {
+      headClipEl.dispose();
+      headClipEl = null;
+    }
     // M13c: leaving the Library (and a detail opened from it) drops its state.
     if (
       lib &&
@@ -1567,6 +1603,12 @@ export function mountApp(root: HTMLElement): void {
         return myGymView();
       case 'coachSettings':
         return coachSettingsView();
+      case 'watchSettings':
+        return watchSettingsView();
+      case 'airpodsSettings':
+        return airpodsSettingsView(v);
+      case 'headClip':
+        return headClipEl ?? settingsScreen();
       case 'reminders':
         return remindersView();
       case 'brainEval':
@@ -1616,6 +1658,9 @@ export function mountApp(root: HTMLElement): void {
       case 'healthSettings':
       case 'progressPhotos':
       case 'coachSettings':
+      case 'watchSettings':
+      case 'airpodsSettings':
+      case 'headClip':
       case 'reminders':
       case 'brainEval':
       case 'about':
@@ -1698,13 +1743,17 @@ export function mountApp(root: HTMLElement): void {
   }
 
   function goToday(): void {
-    if (view.screen === 'session') finishDevLog();
+    if (view.screen === 'session') {
+      headHost.sessionChanged(view.s, null); // M14: AirPods stop when the workout is left
+      finishDevLog();
+    }
     devLogPanel?.destroy();
     devLogPanel = null;
     disposeAudioTest(); // stops its camera, restores audioSession 'auto'
     fuel.closeSheet();
     view = { screen: 'today', upNextDayId: null, stats: null };
     render();
+    watchHost.sessionChanged(null); // M14: the watch goes back to "Start on your iPhone"
     void loadUpNext();
     void fuel.refresh().then(() => {
       if (view.screen === 'today') render();
@@ -1715,6 +1764,9 @@ export function mountApp(root: HTMLElement): void {
 
   /** Weeks of history loaded for the streak (generous: the streak stops at the first gap). */
   const STATS_WEEKS = 26;
+
+  /** The last "up next" day Today worked out (the watch's idle screen names it too). */
+  let lastUpNextDayId: string | null = null;
 
   async function loadUpNext(): Promise<void> {
     let upNext: string | null;
@@ -1729,9 +1781,11 @@ export function mountApp(root: HTMLElement): void {
       upNext = null;
     }
     upNext ??= planDays()[0]?.id ?? null; // never leave Start disabled
+    lastUpNextDayId = upNext;
     if (view.screen !== 'today') return;
     view = { screen: 'today', upNextDayId: upNext, stats: null };
     render();
+    watchHost.sessionChanged(null); // M14: the watch's idle screen names the same next day
     // The tiles load separately, so a failed history query never blocks Start.
     try {
       const t = now();
@@ -2162,6 +2216,8 @@ export function mountApp(root: HTMLElement): void {
     if (s.phase === 'summary') onFinished(s);
     syncCamera();
     render();
+    headHost.sessionChanged(start, s); // M14: the running set may have changed
+    watchHost.sessionChanged(s);
   }
 
   /** The session row records what this workout ran with (stalls skip adjusted sessions). */
@@ -3068,6 +3124,197 @@ export function mountApp(root: HTMLElement): void {
         if (native) void import('../native/haptics').then((m) => m.tapLight());
       },
     });
+
+  // ---------- M14 wiring A: Apple Watch (watchHost.ts; iPhone app only, nothing on the web) ----------
+  // M14: the native modules load only in the iPhone app (never a request on the web).
+  const loadWatch = async () => (await import('../native/watch')).loadWatch();
+  const loadHeadMotion = async (): Promise<HeadMotion> =>
+    (await import('../native/headMotion')).loadHeadMotion();
+  const watchHost = createWatchHost({
+    db,
+    now: () => now(),
+    unit: () => unit,
+    exerciseName,
+    // Today's "up next" day once Today has worked it out (what Today shows), from any screen;
+    // else today's planned day.
+    dayName: () => {
+      const upNext = lastUpNextDayId
+        ? planDays().find((d) => d.id === lastUpNextDayId)?.name
+        : undefined;
+      if (upNext) return upNext;
+      return trainer ? (effDay(trainer, todayDate()).day?.name ?? undefined) : undefined;
+    },
+    // The Summary too: the watch shows sets, time and average heart rate until you leave it.
+    session: () => (view.screen === 'session' ? view.s : null),
+    dispatch: (e) => dispatch(e),
+    nextSide: () => {
+      if (view.screen !== 'session') return;
+      // Same as the phone's Next arm button: the switch line first, then the side.
+      const side = oneSidedView(currentPlanned(view.s).exerciseId, view.s);
+      if (side?.turn === 'first' && !view.s.doneSide)
+        speakSideSwitch(side.limb, sideOfTurn('second'));
+      nextSide(view.s);
+    },
+    onChange: () => {
+      if (view.screen === 'watchSettings') render();
+      else if (view.screen === 'session' && view.s.phase === 'rest') {
+        const ws = watchHost.restStrip(view.s);
+        restView?.setWatch(ws);
+        if (camera?.mode === 'rest') updateCameraRest(view.s, ws);
+      }
+    },
+    speak: (t) => voice.speak(t, { kind: 'cue' }),
+    loadWatch: () => (native ? loadWatch() : Promise.resolve(null)),
+    logError: (err) => logDbError(err),
+  });
+  void watchHost
+    .start()
+    .then(() => watchHost.sessionChanged(view.screen === 'session' ? view.s : null));
+
+  // ---------- M14 wiring B: AirPods head motion (headHost.ts; iPhone app only) ----------
+  const headHost = createHeadHost({
+    db,
+    now: () => now(),
+    loadHeadMotion: () => (native ? loadHeadMotion() : Promise.resolve(null)),
+    cameraOn: () => camera !== null && cameraExerciseId !== null,
+    cameraHint: (text, kind, onSpoken) =>
+      camera && cameraExerciseId !== null ? camera.hint(text, kind, onSpoken) : null,
+    count: (reps, partials) => dispatch({ type: 'SET_COUNTED', reps, partials }),
+    speakCount: (reps, queue = false) => {
+      if (spokenCount) voice.speak(String(reps), { kind: 'count', cancel: !queue });
+    },
+    speakHint: (text) => voice.speak(text, { kind: 'hint' }),
+    logError: (err) => logDbError(err),
+  });
+  void headHost.start();
+
+  async function openAirPodsSettings(): Promise<void> {
+    rememberSettingsScroll();
+    const m = headHost.bridge();
+    const a = m ? await m.availability() : 'notNative';
+    view = {
+      screen: 'airpodsSettings',
+      availability: a === 'notNative' ? 'unsupported' : a,
+      authorization: m ? await m.authorization() : null,
+      asking: false,
+    };
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function airpodsSettingsView(v: Extract<View, { screen: 'airpodsSettings' }>): HTMLElement {
+    return airpodsSettingsScreen(
+      {
+        native: Boolean(native) && headHost.bridge() !== null,
+        availability: v.availability,
+        authorization: v.authorization,
+        settings: headHost.settings(),
+        asking: v.asking,
+      },
+      {
+        onBack: backToSettings,
+        onChange: (next) => {
+          void headHost
+            .setSettings(next)
+            .catch(logDbError)
+            .then(() => {
+              if (view.screen === 'airpodsSettings') render();
+            });
+        },
+        onAllowMotion: () => {
+          const m = headHost.bridge();
+          if (!m || view.screen !== 'airpodsSettings') return;
+          view = { ...view, asking: true };
+          render();
+          void m
+            .requestAccess()
+            .then(async (answer) => {
+              if (answer === 'granted')
+                await headHost.setSettings({ ...headHost.settings(), on: true });
+              if (view.screen !== 'airpodsSettings') return;
+              view = { ...view, authorization: answer, asking: false };
+              render();
+            })
+            .catch(logDbError);
+        },
+        // Owner tool, iPhone app only (the screen hides it on the web and on the why page).
+        onHeadClip: isVisible('headClip', ownerOn())
+          ? () => void openHeadClip('airpods')
+          : undefined,
+      },
+    );
+  }
+
+  /** Owner tool: record AirPods head-motion clips for tuning (frames in memory, share-sheet out). */
+  async function openHeadClip(from?: 'airpods'): Promise<void> {
+    if (!isVisible('headClip', ownerOn())) {
+      goTab('settings');
+      return;
+    }
+    const m = headHost.bridge() ?? (native ? await loadHeadMotion() : null);
+    const a = m ? await m.availability() : 'notNative';
+    rememberSettingsScroll();
+    headClipEl?.dispose();
+    headClipEl = headClipScreen(
+      {
+        native: a !== 'notNative',
+        availability: a === 'notNative' ? 'unsupported' : a,
+        authorization: m ? await m.authorization() : null,
+        exercises: Object.entries(HEAD_RULES).map(([id, rule]) => ({
+          id,
+          name: exerciseName(id),
+          folder: clipFolderFromName(exerciseName(id)),
+          counts: rule.count !== undefined,
+        })),
+        motion: m ?? {
+          start: async () => ({ ok: false, code: 'notNative' as const }),
+          stop: async () => {},
+          onFrame: () => () => {},
+          onStopped: () => () => {},
+          onConnection: () => () => {},
+        },
+      },
+      {
+        onBack: from === 'airpods' ? () => void openAirPodsSettings() : backToSettings,
+        onSave: (name, text) =>
+          saveFile(new Blob([text], { type: 'application/json' }), name, 'Head clip'),
+        onSpeak: (t) => voice.speak(t, { kind: 'cue' }),
+      },
+    );
+    view = { screen: 'headClip' };
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function openWatchSettings(): void {
+    rememberSettingsScroll();
+    view = { screen: 'watchSettings' };
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function watchSettingsView(): HTMLElement {
+    const access = watchHost.healthAccess();
+    return watchSettingsScreen(
+      {
+        native: Boolean(native),
+        status: watchHost.status(),
+        ...(access ? { healthAccess: access } : {}),
+        settings: watchHost.settings(),
+      },
+      {
+        onBack: backToSettings,
+        onChange: (next) => {
+          void watchHost
+            .setSettings(next)
+            .catch(logDbError)
+            .then(() => {
+              if (view.screen === 'watchSettings') render();
+            });
+        },
+      },
+    );
+  }
   let gymBrain: GymBrain | null = null;
   let speech: Speech | null = null;
   let reminders: Reminders | null = null;
@@ -3885,6 +4132,19 @@ export function mountApp(root: HTMLElement): void {
             // The build hash is an owner surface: owner off → no build in the row or the copy.
             build: isVisible('buildHash', ownerOn()) ? APP_BUILD : '',
             native,
+            // M14: the watch row reads the shared bridge and the last Health answer from it.
+            watchHealthAccess: () => Promise.resolve(watchHost.healthAccess()),
+            ...(native
+              ? { headMotion: async () => headHost.bridge() ?? (await loadHeadMotion()) }
+              : {}),
+            ...(native
+              ? {
+                  watch: async () => {
+                    const w = watchHost.bridge() ?? (await loadWatch());
+                    return w;
+                  },
+                }
+              : {}),
           }),
         ),
         // The build hash is an owner surface (M13); the version line follows owner mode.
@@ -4120,6 +4380,19 @@ export function mountApp(root: HTMLElement): void {
       case 'settings/reminders':
         setEnter('settings');
         openReminders();
+        return;
+      // M14: Settings → Apple Watch / AirPods (the web shows the iPhone-app line) / clip recorder.
+      case 'settings/watch':
+        setEnter('settings');
+        openWatchSettings();
+        return;
+      case 'settings/airpods':
+        setEnter('settings');
+        void openAirPodsSettings();
+        return;
+      case 'settings/headclip':
+        setEnter('settings');
+        void openHeadClip();
         return;
       default: {
         const unhandled: never = route;
@@ -5321,6 +5594,9 @@ export function mountApp(root: HTMLElement): void {
           view = { screen: 'myGym' };
           render();
         },
+        // M14: on the web these open the "works in the iPhone app" line (like Health).
+        onWatch: () => openWatchSettings(),
+        onAirPods: () => void openAirPodsSettings(),
         onHealth: () => {
           view = { screen: 'healthSettings' };
           render();
@@ -5631,6 +5907,8 @@ export function mountApp(root: HTMLElement): void {
     }).catch(logDbError);
     startTicker();
     render();
+    watchHost.sessionChanged(s); // M14: the watch shows set 1 at once
+    headHost.sessionChanged(null, s); // M14: AirPods start on set 1 when it has a head rule
     speakFocusCue(null, s);
     speakSideStart(null, s);
     speakBetweenSets(s);
@@ -5733,11 +6011,19 @@ export function mountApp(root: HTMLElement): void {
   function dispatch(e: SessionEvent): void {
     if (view.screen !== 'session') return;
     const prev = view.s;
-    const s = next(prev, e);
+    // M14: an AirPods hole in the last rep leaves reps held in the head counter; count them first.
+    const held =
+      e.type === 'SET_DONE' && prev.phase === 'exercise' && !prev.paused
+        ? headHost.flushCount()
+        : null;
+    const s = next(held ? next(prev, { type: 'SET_COUNTED', ...held }) : prev, e);
     if (s === prev) return;
     view = { screen: 'session', s, sheet: null };
 
-    for (const log of s.logs.slice(prev.logs.length)) void saveSet(db, log).catch(logDbError);
+    // M14: a set saved at Set done carries its watch heart rate (when there is one).
+    headHost.sessionChanged(prev, s); // M14: a set with AirPods head motion starts / ends
+    for (const log of s.logs.slice(prev.logs.length))
+      void saveSet(db, headHost.saveLog(watchHost.saveLog(log))).catch(logDbError);
     // M12 1b: SET_EFFORT replaces the last log in place (no new log), so its row is updated here.
     if (e.type === 'SET_EFFORT') {
       const last = s.logs.at(-1);
@@ -5768,6 +6054,7 @@ export function mountApp(root: HTMLElement): void {
     speakFocusCue(prev, s);
     speakBetweenSets(s);
     speakSideStart(prev, s);
+    watchHost.sessionChanged(s); // M14: the watch follows (Summary included)
   }
 
   /**
@@ -5972,7 +6259,10 @@ export function mountApp(root: HTMLElement): void {
     const cue = cues.at(-1);
     if (cue) voice.speak(restCueText(cue.kind, upcoming(s)));
     restView?.update(s.restTargetSec * 1000 - elapsed, s.restTargetSec * 1000);
-    if (camera?.mode === 'rest') updateCameraRest(s);
+    // M14: heart rate + the back-down line (fires once per rest; "Say it" speaks it).
+    const ws = watchHost.restStrip(s);
+    restView?.setWatch(ws);
+    if (camera?.mode === 'rest') updateCameraRest(s, ws);
   }
 
   function upcoming(s: SessionState) {

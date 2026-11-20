@@ -3,17 +3,21 @@
 // temp folder: a good bundle passes, and each way 1.14.0-style breakage can happen fails by name.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import {
+  WATCH,
   checkNativeBundle,
+  checkWatchSource,
   npmPlugins,
   readPlist,
   requiredUsageKeys,
 } from './check-native-bundle.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const SCRIPT = fileURLToPath(new URL('./check-native-bundle.mjs', import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), 'check-native-bundle-'));
@@ -28,12 +32,18 @@ function put(root, rel, content) {
   writeFileSync(p, content);
 }
 
+const plistValue = (v) =>
+  v === true || v === false
+    ? `<${v}/>`
+    : Array.isArray(v)
+      ? `<array>${v.map((x) => `<string>${x}</string>`).join('')}</array>`
+      : `<string>${v}</string>`;
 const plist = (entries) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 ${Object.entries(entries)
-  .map(([k, v]) => `\t<key>${k}</key>\n\t<string>${v}</string>`)
+  .map(([k, v]) => `\t<key>${k}</key>\n\t${plistValue(v)}`)
   .join('\n')}
 </dict>
 </plist>
@@ -46,8 +56,54 @@ const USAGE = {
   NSHealthShareUsageDescription: 'Reads workouts. Stays on this phone.',
 };
 
-const pbx = (v) =>
-  `MARKETING_VERSION = ${v};\nCURRENT_PROJECT_VERSION = 9;\nMARKETING_VERSION = ${v};\n`;
+/** A made-up project: the iPhone target + the embedded watch target (two configurations each). */
+const pbx = (v, { watchVersion = v, watchBuild = 9, watchOs = '26.0', embed = true } = {}) =>
+  `
+		E1 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				${embed ? 'F4 /* GymWatch Watch App.app in Embed Watch Content */,' : ''}
+			);
+		};
+		T1 /* App */ = {
+			isa = PBXNativeTarget;
+			name = App;
+		};
+		T2 /* GymWatch Watch App */ = {
+			isa = PBXNativeTarget;
+			name = "GymWatch Watch App";
+		};
+		MARKETING_VERSION = ${v};
+		CURRENT_PROJECT_VERSION = 9;
+		MARKETING_VERSION = ${v};
+		CURRENT_PROJECT_VERSION = 9;
+		MARKETING_VERSION = ${watchVersion};
+		CURRENT_PROJECT_VERSION = ${watchBuild};
+		WATCHOS_DEPLOYMENT_TARGET = ${watchOs};
+		MARKETING_VERSION = ${watchVersion};
+		CURRENT_PROJECT_VERSION = ${watchBuild};
+		WATCHOS_DEPLOYMENT_TARGET = ${watchOs};
+`;
+
+const WATCH_HEALTH = {
+  NSHealthShareUsageDescription: 'Shows your heart rate. Not sent anywhere.',
+  NSHealthUpdateUsageDescription: 'Runs a workout on your watch.',
+};
+/** The watch Info.plist as it is in the source tree (build settings unexpanded). */
+const WATCH_SOURCE_PLIST = {
+  CFBundleExecutable: '$(EXECUTABLE_NAME)',
+  CFBundleIdentifier: '$(PRODUCT_BUNDLE_IDENTIFIER)',
+  CFBundleShortVersionString: '$(MARKETING_VERSION)',
+  CFBundleVersion: '$(CURRENT_PROJECT_VERSION)',
+  GymSourceTree: '$(GYM_SOURCE_TREE)',
+  ...WATCH_HEALTH,
+  UIBackgroundModes: ['workout-processing'],
+  WKApplication: true,
+  WKCompanionAppBundleIdentifier: '$(GYM_COMPANION_BUNDLE_ID)',
+  WKRunsIndependentlyOfCompanionApp: false,
+};
 
 /** A complete, healthy checkout + synced bundle. */
 let n = 0;
@@ -72,6 +128,8 @@ function makeRoot() {
   );
   put(root, 'public/models/pose_landmarker_lite.task', MODEL);
   put(root, 'ios/App/App.xcodeproj/project.pbxproj', pbx(VERSION));
+  put(root, `${WATCH.dir}/Info.plist`, plist(WATCH_SOURCE_PLIST));
+  put(root, `${WATCH.dir}/GymWatchApp.swift`, 'import SwiftUI\n');
   // Code that asks for permissions (the usage-string rules key off these).
   put(
     root,
@@ -350,11 +408,40 @@ describe('checkNativeBundle --app (a built App.app)', () => {
     put(
       app,
       'Info.plist',
-      plist({ CFBundleShortVersionString: VERSION, CFBundleVersion: '9', ...USAGE }),
+      plist({
+        CFBundleIdentifier: 'com.example.test',
+        CFBundleShortVersionString: VERSION,
+        CFBundleVersion: '9',
+        GymSourceTree: 'abc1234',
+        ...USAGE,
+      }),
     );
     put(app, 'App', binary(ALL.slice(0, 3)));
     put(app, 'App.debug.dylib', binary(ALL.slice(3)));
+    putWatchApp(app);
     return app;
+  }
+
+  /** Watch/GymWatch Watch App.app inside a built App.app, as Xcode embeds it. */
+  function putWatchApp(app, overrides = {}) {
+    const dir = join(app, 'Watch', WATCH.app);
+    put(
+      dir,
+      'Info.plist',
+      plist({
+        ...WATCH_SOURCE_PLIST,
+        CFBundleExecutable: 'GymWatch Watch App',
+        CFBundleIdentifier: 'com.example.test.watchkitapp',
+        CFBundleShortVersionString: VERSION,
+        CFBundleVersion: '9',
+        GymSourceTree: 'abc1234',
+        MinimumOSVersion: '26.0',
+        WKCompanionAppBundleIdentifier: 'com.example.test',
+        ...overrides,
+      }),
+    );
+    put(dir, 'GymWatch Watch App', binary([]));
+    return dir;
   }
 
   it('passes a complete built app and reports its build number', () => {
@@ -398,6 +485,177 @@ describe('checkNativeBundle --app (a built App.app)', () => {
     const root = makeRoot();
     assert.match(problems(root, join(root, 'nope.app')).join('\n'), /does not exist/);
   });
+
+  it('reports the embedded watch app version for the caller to print', () => {
+    const root = makeRoot();
+    const r = checkNativeBundle({ root, app: makeApp(root), tree: 'abc1234' });
+    assert.deepEqual(r.problems, []);
+    assert.deepEqual(r.info.watch, { version: VERSION, build: '9' });
+  });
+
+  it('fails on a built app without the watch app', () => {
+    const root = makeRoot();
+    const app = makeApp(root);
+    rmSync(join(app, 'Watch'), { recursive: true });
+    assert.match(problems(root, app).join('\n'), /no Watch\/GymWatch Watch App\.app/);
+  });
+
+  it('fails on a watch app with another version or build number', () => {
+    const root = makeRoot();
+    const app = makeApp(root);
+    putWatchApp(app, { CFBundleShortVersionString: '2.3.3', CFBundleVersion: '8' });
+    const p = problems(root, app).join('\n');
+    assert.match(p, /the watch app is version 2\.3\.3, package\.json is 2\.3\.4/);
+    assert.match(p, /the watch app is build 8, the iPhone app is build 9/);
+  });
+
+  it('fails on a stale watch app (built from another tree) or the wrong stamp', () => {
+    const root = makeRoot();
+    const app = makeApp(root);
+    putWatchApp(app, { GymSourceTree: 'def5678' });
+    assert.match(
+      problems(root, app).join('\n'),
+      /watch app was built from def5678, the iPhone app from abc1234/,
+    );
+    const pinned = makeRoot();
+    const app2 = makeApp(pinned);
+    assert.deepEqual(checkNativeBundle({ root: pinned, app: app2, tree: 'abc1234' }).problems, []);
+    assert.match(
+      checkNativeBundle({ root: pinned, app: app2, tree: 'fff0000' }).problems.join('\n'),
+      /built apps are from abc1234, expected fff0000/,
+    );
+    const unstamped = makeRoot();
+    const app3 = makeApp(unstamped);
+    putWatchApp(app3, { GymSourceTree: '' });
+    assert.match(problems(unstamped, app3).join('\n'), /no GymSourceTree stamp/);
+  });
+
+  it('fails on a watch app with the wrong ids, watchOS or keys', () => {
+    const root = makeRoot();
+    const app = makeApp(root);
+    const dir = putWatchApp(app, {
+      CFBundleIdentifier: 'com.other.watchkitapp',
+      WKCompanionAppBundleIdentifier: 'com.other',
+      MinimumOSVersion: '27.0',
+      UIBackgroundModes: ['audio'],
+      NSHealthUpdateUsageDescription: '',
+    });
+    rmSync(join(dir, 'GymWatch Watch App'));
+    const p = problems(root, app).join('\n');
+    assert.match(p, /bundle id is not the iPhone app's id \+ \.watchkitapp/);
+    assert.match(p, /WKCompanionAppBundleIdentifier is not the iPhone app's id/);
+    assert.match(p, /needs watchOS 27\.0, expected 26\.0/);
+    assert.match(p, /UIBackgroundModes lacks workout-processing/);
+    assert.match(p, /built watch Info\.plist NSHealthUpdateUsageDescription is empty/);
+    assert.match(p, /watch app has no executable/);
+  });
+});
+
+describe('checkNativeBundle: the Apple Watch app in the source tree', () => {
+  it('fails without the watch app (npm run ios:check)', () => {
+    const root = makeRoot();
+    rmSync(join(root, WATCH.dir), { recursive: true });
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /GymWatch Watch App is missing: the iPhone app must embed/);
+  });
+
+  it('fails when the watch target has another version or build number', () => {
+    const root = makeRoot();
+    put(root, 'ios/App/App.xcodeproj/project.pbxproj', pbx(VERSION, { watchVersion: '2.3.3' }));
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /MARKETING_VERSION is 2\.3\.4, 2\.3\.3 but package\.json is 2\.3\.4/);
+    put(root, 'ios/App/App.xcodeproj/project.pbxproj', pbx(VERSION, { watchBuild: 8 }));
+    assert.match(problems(root).join('\n'), /CURRENT_PROJECT_VERSION differs .*9, 8/);
+  });
+
+  it('fails on a wrong watchOS target, a missing embed or a missing target', () => {
+    const root = makeRoot();
+    put(
+      root,
+      'ios/App/App.xcodeproj/project.pbxproj',
+      pbx(VERSION, { watchOs: '11.0', embed: false }),
+    );
+    const p = problems(root).join('\n');
+    assert.match(p, /watch deployment target is 11\.0, expected watchOS 26\.0/);
+    assert.match(p, /does not embed GymWatch Watch App\.app in its Watch\/ folder/);
+    put(
+      root,
+      'ios/App/App.xcodeproj/project.pbxproj',
+      pbx(VERSION).replace('name = "GymWatch Watch App";', 'name = Other;'),
+    );
+    assert.match(problems(root).join('\n'), /no "GymWatch Watch App" target/);
+  });
+
+  it('fails when the watch Info.plist lacks a key the watch needs', () => {
+    const root = makeRoot();
+    const rest = { ...WATCH_SOURCE_PLIST, WKRunsIndependentlyOfCompanionApp: true };
+    delete rest.WKCompanionAppBundleIdentifier;
+    delete rest.NSHealthShareUsageDescription;
+    delete rest.UIBackgroundModes;
+    delete rest.WKApplication;
+    put(root, `${WATCH.dir}/Info.plist`, plist(rest));
+    const p = problems(root).join('\n');
+    assert.match(p, /watch Info\.plist has no WKCompanionAppBundleIdentifier/);
+    assert.match(p, /watch Info\.plist has no NSHealthShareUsageDescription/);
+    assert.match(p, /UIBackgroundModes lacks workout-processing/);
+    assert.match(p, /lacks WKApplication = true/);
+    assert.match(p, /runs without the iPhone app/);
+  });
+
+  it('asks the watch Info.plist for any other permission its Swift code uses', () => {
+    const root = makeRoot();
+    put(root, `${WATCH.dir}/Motion.swift`, 'let m = CMMotionManager()\n');
+    assert.match(
+      problems(root).join('\n'),
+      /watch Info\.plist has no NSMotionUsageDescription \(needed by ios\/App\/GymWatch Watch App\/Motion\.swift\)/,
+    );
+  });
+});
+
+describe('the real watch target (ios/App/GymWatch Watch App)', () => {
+  const watchPlist = readPlist(join(ROOT, WATCH.dir, 'Info.plist'));
+
+  it('passes the source checks', () => {
+    assert.deepEqual(checkWatchSource(ROOT), []);
+  });
+
+  it('has the companion id, background mode and the exact SPEC M14 Health strings', () => {
+    assert.equal(watchPlist.WKCompanionAppBundleIdentifier, '$(GYM_COMPANION_BUNDLE_ID)');
+    assert.equal(watchPlist.WKApplication, true);
+    assert.equal(watchPlist.WKRunsIndependentlyOfCompanionApp, false);
+    assert.deepEqual(watchPlist.UIBackgroundModes, ['workout-processing']);
+    assert.equal(
+      watchPlist.NSHealthShareUsageDescription,
+      "Shows your heart rate during your gym session. Gym Clean doesn't send it anywhere.",
+    );
+    assert.equal(
+      watchPlist.NSHealthUpdateUsageDescription,
+      'Runs a workout on your watch so it can read your heart rate. Heart rate and calories from the session are added to Health. The workout itself is saved only if you turn on Save to Apple Health.',
+    );
+  });
+
+  it('targets watchOS 26.0 and takes its ids from the signing config', () => {
+    const pbxText = readFileSync(join(ROOT, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
+    assert.deepEqual(
+      [...new Set([...pbxText.matchAll(/WATCHOS_DEPLOYMENT_TARGET = ([^;]+);/g)].map((m) => m[1]))],
+      ['26.0'],
+    );
+    const xc = readFileSync(join(ROOT, 'ios/App/SigningWatch.xcconfig'), 'utf8');
+    assert.match(xc, /^#include "Signing\.xcconfig"$/m);
+    assert.match(xc, /^PRODUCT_BUNDLE_IDENTIFIER = \$\(inherited\)\.watchkitapp$/m);
+    assert.match(xc, /^GYM_COMPANION_BUNDLE_ID = \$\(PRODUCT_BUNDLE_IDENTIFIER:base\)$/m);
+    // No team id or personal bundle id in the committed project.
+    assert.doesNotMatch(pbxText, /DEVELOPMENT_TEAM|PRODUCT_BUNDLE_IDENTIFIER = [a-z]/);
+  });
+
+  it('uses no gendered words in the watch strings', () => {
+    const text = Object.values(watchPlist)
+      .filter((v) => typeof v === 'string')
+      .join(' ');
+    assert.doesNotMatch(text, /\b(he|she|his|her|him)\b/i);
+  });
 });
 
 describe('helpers', () => {
@@ -440,6 +698,12 @@ describe('helpers', () => {
     const more = requiredUsageKeys(root).map((k) => k.key);
     assert.ok(more.includes('NSMotionUsageDescription'));
     assert.ok(more.includes('NSHealthUpdateUsageDescription'));
+  });
+
+  it('readPlist reads booleans and string arrays too', () => {
+    const p = join(tmp, 'y.plist');
+    writeFileSync(p, plist({ A: true, B: false, C: ['x', 'y &amp; z'], D: [] }));
+    assert.deepEqual(readPlist(p), { A: true, B: false, C: ['x', 'y & z'], D: [] });
   });
 
   it('readPlist reads string values and unescapes them', () => {

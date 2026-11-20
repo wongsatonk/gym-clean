@@ -105,8 +105,9 @@ test.beforeAll(async ({ browser }, testInfo) => {
 /** The last feature page's title (the tour's last page when nothing was added). */
 const LAST_FEATURE = TOUR_PAGES.at(-1)?.title ?? '';
 /** The first page whose Try it opens another tab (else one that opens Today), for the Try it test. */
+// A Settings sub-screen (1.17.0: settings/watch, settings/airpods) counts too: its tab is Settings.
 const TAB_IDX = TOUR_PAGES.findIndex((p) =>
-  ['calendar', 'coach', 'fuel', 'settings'].includes(p.tryIt ?? ''),
+  ['calendar', 'coach', 'fuel', 'settings'].includes((p.tryIt ?? '').split('/')[0] ?? ''),
 );
 // 1.15.1's pages (Next arm, set-up card) both try it on Today: then Today's tab is the check.
 const TRY_IDX = TAB_IDX >= 0 ? TAB_IDX : TOUR_PAGES.findIndex((p) => p.tryIt === 'today');
@@ -229,7 +230,15 @@ test('Try it closes the tour and opens the feature; Open to-dos (when a topic wa
   await expect(wn(page, 'try')).toHaveAttribute('data-route', route);
   await wn(page, 'try').click();
   await expect(tour(page)).toHaveCount(0);
-  await expect(page.locator(`[data-tab="${route}"]`)).toHaveAttribute('aria-current', 'page');
+  if (route.includes('/')) {
+    // A Settings sub-screen (no tab bar): it opens with its Back button, which lands on its tab.
+    await expect(page.locator('main h1')).toBeVisible();
+    await page.getByRole('button', { name: 'Back' }).first().click();
+  }
+  await expect(page.locator(`[data-tab="${route.split('/')[0]}"]`)).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect.poll(() => seenRelease(page)).toBe(APP_RELEASE);
 
   // Replay from Settings, straight to the last page (Open to-dos when this release added a topic).

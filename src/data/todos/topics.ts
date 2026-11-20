@@ -33,6 +33,11 @@
  * the region default (kg + cm on a Thai-region phone), what Health filled, Set up Fuel inside the
  * flow, reading, too much text, each swipe, the unit switch, the round buttons, and a Buddhist-era
  * year (2569) on a Thai-region phone. The Health step says "In the iPhone app,".
+ *
+ * Release 1.17.0 (M14) adds "Wrist and ears" (Checkpoint L: a few gym sessions with the Apple
+ * Watch and AirPods). iPhone-only, ask steps only (no new detector), in the SPEC Checkpoint L
+ * order. "Record head clips" points at the owner-only clip recorder (`settings/headclip`); the
+ * whole to-do list is owner-only, so the step needs no flag of its own.
  */
 import { RULES } from '../../core/exercises';
 import { TRAINER_KIT_DEFAULTS } from '../../core/trainerKit/defaults';
@@ -80,8 +85,192 @@ const R1151 = '1.15.1';
 const R116 = '1.16.0';
 /** M13d Easier first run (units, Health pre-fill, easier reading, swipes, round buttons). */
 const R1163 = '1.16.3';
+/** M14 Wrist and ears (Apple Watch remote + heart rate, AirPods head hints + counts). */
+const R117 = '1.17.0';
 
 export const TODO_TOPICS: readonly TodoTopic[] = [
+  {
+    id: 'wrist-ears',
+    title: 'Wrist and ears',
+    checkpoint: 'Checkpoint L',
+    since: R117,
+    platform: 'native',
+    steps: [
+      {
+        id: 'phone-place',
+        title: 'Where did the watch keep up with your phone?',
+        why: 'Do one session with the phone in your pocket and one with it on the floor, unlocked, screen on.',
+        tryIt: 'today',
+        kind: 'ask',
+        multi: true,
+        note: 'optional',
+        options: [
+          { id: 'pocket', label: 'In my pocket' },
+          { id: 'floor', label: 'On the floor' },
+          { id: 'neither', label: 'Neither, see my note' },
+          { id: 'notYet', label: 'Not tried yet' },
+        ],
+      },
+      {
+        id: 'watch-buttons',
+        title: 'Did Set done, Start now, Pause and Next arm work from the watch?',
+        tryIt: 'today',
+        kind: 'ask',
+        note: 'optional',
+        options: YES_MOSTLY_NO,
+      },
+      {
+        id: 'haptics',
+        title: 'Did you feel the watch tap at 10 s left and when rest ends?',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'both', label: 'Both' },
+          { id: 'one', label: 'Only one, see my note' },
+          { id: 'neither', label: 'Neither' },
+        ],
+      },
+      {
+        id: 'walk-away',
+        title: 'When you walked away from the phone and came back, did the watch catch up?',
+        why: 'Away from the phone, the watch shows Not connected and keeps the rest countdown.',
+        kind: 'ask',
+        note: 'optional',
+        options: [...YES_MOSTLY_NO, { id: 'untried', label: "Didn't try it" }],
+      },
+      {
+        id: 'queued-taps',
+        title: 'Did taps made with the phone out of reach arrive once you were back?',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'yes', label: 'Yes' },
+          { id: 'some', label: 'Some, see my note' },
+          { id: 'no', label: 'No' },
+          { id: 'untried', label: "Didn't try it" },
+        ],
+      },
+      {
+        id: 'hr-rest',
+        title: 'Did your heart rate show on the Rest screen?',
+        tryIt: 'settings/watch',
+        kind: 'ask',
+        note: 'optional',
+        options: YES_MOSTLY_NO,
+      },
+      {
+        id: 'back-down',
+        title: 'When did "Heart rate back down" come?',
+        why: 'It shows once per rest, when your heart rate has come back down.',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'right', label: 'About right' },
+          { id: 'early', label: 'Too early' },
+          { id: 'late', label: 'Too late' },
+          { id: 'notSeen', label: "Didn't see it" },
+        ],
+      },
+      {
+        id: 'health-sheet',
+        title: 'Did Health ask for access at your first watch workout?',
+        why: 'The watch shows one short screen first, then the Health sheet.',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'yes', label: 'Yes' },
+          { id: 'no', label: 'No, see my note' },
+          { id: 'notYet', label: 'Not yet' },
+        ],
+      },
+      {
+        id: 'save-off',
+        title: 'After a session with Save to Apple Health off, what did Health show?',
+        why: 'Expected: no workout from this app, but the heart rate from the session is there.',
+        tryIt: 'settings/watch',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'asExpected', label: 'As expected' },
+          { id: 'workout', label: 'A workout was saved' },
+          { id: 'noHr', label: 'No heart rate' },
+          { id: 'notYet', label: 'Not tried yet' },
+        ],
+      },
+      {
+        id: 'save-on',
+        title: 'After a session with Save to Apple Health on, was the workout in Health?',
+        tryIt: 'settings/watch',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'yes', label: 'Yes' },
+          { id: 'no', label: 'No, see my note' },
+          { id: 'notYet', label: 'Not tried yet' },
+        ],
+      },
+      {
+        id: 'whoop-double',
+        title: 'Did WHOOP count the saved workout twice?',
+        why: 'Check the WHOOP app for the same session listed two times.',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'no', label: 'No' },
+          { id: 'yes', label: 'Yes, see my note' },
+          { id: 'noWhoop', label: "I don't use WHOOP" },
+          { id: 'notYet', label: 'Not checked yet' },
+        ],
+      },
+      {
+        id: 'head-hints',
+        title:
+          'Did the head hints come when you looked around, and stay quiet when you kept still?',
+        why: '"Keep your head still." and "Keep your neck long, eyes ahead." come between reps.',
+        tryIt: 'settings/airpods',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'yes', label: 'Yes' },
+          { id: 'missed', label: 'Missed some looks' },
+          { id: 'extra', label: 'Spoke when I was still' },
+          { id: 'untried', label: "Didn't turn them on" },
+        ],
+      },
+      {
+        id: 'head-counts',
+        title: 'How many calf raise or shrug counts from your AirPods were wrong?',
+        why: 'Count each set as one.',
+        tryIt: 'settings/airpods',
+        kind: 'ask',
+        note: 'optional',
+        options: [...WRONG_COUNT, { id: 'untried', label: "Didn't try it" }],
+      },
+      {
+        id: 'head-clips',
+        title: 'Record head clips: one clean and one with mistakes per exercise',
+        why: 'Settings, AirPods, Record head-motion clip. Save each file to the Mac with AirDrop.',
+        tryIt: 'settings/headclip',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'all', label: 'All recorded and on the Mac' },
+          { id: 'some', label: 'Some, see my note' },
+          { id: 'notYet', label: 'Not yet' },
+        ],
+      },
+      {
+        id: 'anything-off',
+        title: 'Anything off with the watch or AirPods?',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'nothing', label: 'Nothing' },
+          { id: 'something', label: 'Something, see my note' },
+        ],
+      },
+    ],
+  },
   {
     id: 'easier-first-run',
     title: 'Easier first run',

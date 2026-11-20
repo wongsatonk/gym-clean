@@ -21,6 +21,7 @@ const SURFACES: Record<OwnerSurface, true> = {
   tourTodos: true,
   evalScreen: true,
   copyReport: true,
+  headClip: true,
 };
 
 /** Every owner-only surface. */

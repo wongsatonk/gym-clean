@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { checkHealthCopy } from '../../core/health/copy';
 import { isAppRoute } from '../../core/todo/routes';
 import { checkCopy } from '../../core/trainer/replies';
 import {
@@ -10,6 +11,8 @@ import {
   tourVersion,
 } from '../../core/todo/whatsNew';
 import type { WhatsNewPage } from '../../core/types';
+// Test-only: the tour draws only known icons (whatsNewTour.ts `isIcon`), so new pages use them.
+import { ICON_NAMES } from '../../ui/icons';
 import { TODO_TOPICS } from '../todos/topics';
 import { WHATS_NEW_PAGES } from './pages';
 
@@ -416,7 +419,122 @@ describe('WHATS_NEW_PAGES', () => {
     expect(addedTopics(TODO_TOPICS, tourReleases(r1163), false)).toEqual([]);
   });
 
-  it('holds only releases 1.12.0 to 1.16.3, every page in one of them', () => {
+  const r117 = WHATS_NEW_PAGES.filter((p) => p.release === '1.17.0');
+
+  // 1.17.0: M14 "Wrist and ears" (Apple Watch remote + heart rate + Save to Health, AirPods head
+  // hints + head-counted reps). Everything is iPhone-only and there is no platform field.
+  describe('1.17.0 (M14 Wrist and ears)', () => {
+    const text = (id: string) => {
+      const p = r117.find((x) => x.id === id);
+      return `${p?.title} ${p?.what} ${p?.why}`;
+    };
+
+    it('has five pages, for everyone, each with its Try it in Settings and a drawn icon', () => {
+      expect(r117.map((p) => [p.id, p.tryIt, p.icon, p.owner])).toEqual([
+        ['watch-remote', 'settings/watch', 'timer', undefined],
+        ['watch-heart-rate', 'settings/watch', 'trend', undefined],
+        ['save-to-health', 'settings/watch', 'check', undefined],
+        ['airpods-head', 'settings/airpods', 'speaker', undefined],
+        ['head-count', 'settings/airpods', 'bars', undefined],
+      ]);
+      for (const p of r117) expect(ICON_NAMES as string[], p.id).toContain(p.icon);
+    });
+
+    it('every page says it is for the iPhone app (the PWA has no watch or AirPods)', () => {
+      for (const p of r117) expect(p.what, p.id).toMatch(/^In the iPhone app, /);
+    });
+
+    it('the watch remote: Set done, Start now, Pause, Next arm; phone unlocked + screen on; Health at the first watch workout', () => {
+      for (const w of [/Apple Watch/, /Set done/, /Start now/, /Pause/, /Next arm/])
+        expect(text('watch-remote')).toMatch(w);
+      expect(text('watch-remote')).toMatch(/unlocked/i);
+      expect(text('watch-remote')).toMatch(/screen on/i);
+      expect(text('watch-remote')).toMatch(/pocket/i);
+      expect(text('watch-remote')).toMatch(/floor/i);
+      expect(text('watch-remote')).toMatch(/Health asks for access at your first watch workout/);
+    });
+
+    it('heart rate on Rest: per-set average and highest, the exact back-down line, on this phone, no numbers or zones', () => {
+      const t = text('watch-heart-rate');
+      expect(t).toMatch(/Rest/);
+      expect(t).toMatch(/average/i);
+      expect(t).toMatch(/highest/i);
+      expect(t).toContain('Heart rate back down. Ready when you are.');
+      expect(t).toMatch(/on this phone/i);
+      expect(t).not.toMatch(/\d|zone|bpm|maximum|too high/i);
+    });
+
+    it('Save to Apple Health: off by default, a Strength Training workout, the SPEC "Either way" line', () => {
+      const t = text('save-to-health');
+      expect(t).toMatch(/Save to Apple Health/);
+      expect(t).toMatch(/Strength Training workout/);
+      expect(t).toMatch(/off until you turn it on/i);
+      expect(r117.find((p) => p.id === 'save-to-health')?.why).toBe(
+        'Either way, the heart rate and calories your watch measures during the session stay in Health, like your other Apple Watch readings.',
+      );
+      // Samples stay in Health either way, so the copy never says nothing is saved.
+      expect(t).not.toMatch(/nothing is saved/i);
+    });
+
+    it('AirPods: the two spoken hints, between reps, never over a count, off until on, on this phone', () => {
+      const t = text('airpods-head');
+      expect(t).toMatch(/AirPods/);
+      expect(t).toMatch(/keep your head still/i);
+      expect(t).toMatch(/neck long/i);
+      expect(t).toMatch(/between reps/i);
+      expect(t).toMatch(/never over a count/i);
+      expect(t).toMatch(/off until you turn it on/i);
+      expect(t).toMatch(/stays on this phone/i);
+    });
+
+    it('head-counted reps: calf raises and the new dumbbell shrug, still learning, fixed on Rest', () => {
+      const t = text('head-count');
+      expect(t).toMatch(/AirPods/);
+      expect(t).toMatch(/calf raises/i);
+      expect(t).toMatch(/dumbbell shrug/i);
+      expect(t).toMatch(/learning/i);
+      expect(t).toMatch(/Rest/);
+    });
+
+    it('says "you", never he or she; no medical words; heart-rate copy passes the M11 list too', () => {
+      for (const p of r117) {
+        const all = `${p.title} ${p.what} ${p.why}`;
+        expect(all, p.id).not.toMatch(/\b(he|she|his|her|him|hers|wife|husband)\b/i);
+        expect(all, p.id).not.toMatch(/\b(cure|heal|prevent|guarantee|clinically|medical)\b/i);
+        for (const s of [p.title, p.what, p.why])
+          expect(checkHealthCopy(s), s).toEqual({ ok: true, hits: [] });
+      }
+    });
+
+    it('is shown after 1.16.3: only 1.17.0 from 1.16.3; from 1.16.1/1.16.0 newest first; adds the Checkpoint L to-do', () => {
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.16.3' }, '1.16.3', true)).toEqual([]);
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.16.3' }, '1.17.0', true)).toEqual(r117);
+      // The 1.16.2 (coach facts) and 1.16.3 (M13d) pages sit between 1.17.0 and 1.16.1.
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.16.1' }, '1.17.0', true)).toEqual([
+        ...r117,
+        ...r1163,
+        ...r1162,
+      ]);
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.16.0' }, '1.17.0', true)).toEqual([
+        ...r117,
+        ...r1163,
+        ...r1162,
+        ...r1161,
+      ]);
+      expect(replayPages(WHATS_NEW_PAGES, '1.17.0')).toEqual(r117);
+      expect(replayPages(WHATS_NEW_PAGES, '1.16.1')).toEqual(r1161);
+      expect(addedTopics(TODO_TOPICS, tourReleases(r117), true).map((t) => t.id)).toEqual([
+        'wrist-ears',
+      ]);
+      // Owner mode off: the same pages (none is owner-only) and no to-do.
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.16.3' }, '1.17.0', true, false)).toEqual(
+        r117,
+      );
+      expect(addedTopics(TODO_TOPICS, tourReleases(r117), false)).toEqual([]);
+    });
+  });
+
+  it('holds only releases 1.12.0 to 1.17.0, every page in one of them', () => {
     expect(
       r112.length +
         r113.length +
@@ -426,7 +544,8 @@ describe('WHATS_NEW_PAGES', () => {
         r116.length +
         r1161.length +
         r1162.length +
-        r1163.length,
+        r1163.length +
+        r117.length,
     ).toBe(WHATS_NEW_PAGES.length);
   });
 

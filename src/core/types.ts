@@ -75,6 +75,10 @@ export type SetLog = {
    * `reps` / `partials` are the lower side's, so totals, bests and stats stay one number per set.
    */
   sides?: Partial<Record<WorkSide, SideCount>>;
+  /** M14: heart rate from the watch during the set (never sent to a coach or the dev log). */
+  hr?: { avgBpm: number; maxBpm: number; samples: number };
+  /** M14: AirPods head motion during the set. */
+  head?: { stillPct?: number; hints?: number; counted?: number };
   startedAt: number;
   endedAt: number;
 };
@@ -607,7 +611,11 @@ export type AppRoute =
   | 'welcome'
   | 'settings/about'
   | 'settings/licenses'
-  | 'settings/selfcheck';
+  | 'settings/selfcheck'
+  // M14: Settings → Apple Watch, AirPods, and the owner-only head-motion clip recorder.
+  | 'settings/watch'
+  | 'settings/airpods'
+  | 'settings/headclip';
 
 /** native = iPhone app only. */
 export type TodoPlatform = 'any' | 'native';
@@ -846,7 +854,15 @@ export type OwnerMode = { on: boolean; setAt: number; by: 'fresh' | 'existing' |
 
 /** Things only the owner sees (developer and checkpoint tools). */
 export type OwnerSurface =
-  'todos' | 'resign' | 'devlog' | 'buildHash' | 'tourTodos' | 'evalScreen' | 'copyReport';
+  | 'todos'
+  | 'resign'
+  | 'devlog'
+  | 'buildHash'
+  | 'tourTodos'
+  | 'evalScreen'
+  | 'copyReport'
+  // M14: the AirPods head-motion clip recorder (owner tool).
+  | 'headClip';
 
 /** settings 'onboarding'. */
 export type Onboarding = { doneAt?: number; skippedAt?: number };
@@ -909,3 +925,89 @@ export type BackgroundStyle = 'glow' | 'plain';
 
 /** settings 'claudeOffer': the explain card shows at most once a day. */
 export type ClaudeOffer = { lastShownDate?: string };
+
+// ---- M14: Wrist and ears — Apple Watch + AirPods head motion (SPEC M14 data model) ----
+
+export type WatchPhase = 'idle' | 'exercise' | 'rest' | 'summary';
+
+/** One set as the watch shows it; texts are made on the phone, in the user's unit. */
+export type WatchSetView = {
+  name: string;
+  setNo: number;
+  setCount: number;
+  warmup?: true;
+  repsText: string;
+  weightText: string;
+  /**
+   * M13b one-sided sets: which side now ("Right arm"), the first side's primary button word
+   * ("Next arm" / "Next leg", made on the phone so the watch never composes copy), and whether
+   * it is the first side.
+   */
+  side?: { now: WorkSide; label: string; nextButton: string; first: boolean };
+};
+
+export type WatchSnapshot = {
+  v: 1;
+  rev: number;
+  sentAt: number;
+  sessionId: string | null;
+  phase: WatchPhase;
+  paused: boolean;
+  dayName?: string;
+  current?: WatchSetView;
+  /** `readyLine`: the phone's "Heart rate back down…" line once it has fired for this rest. */
+  rest?: { endsAt: number; targetSec: number; readyLine?: string };
+  /** One-step lookahead so Set done works while the phone is out of reach. */
+  next?: WatchSetView & { restSec: number };
+  summary?: { sets: number; minutes: number; avgBpm?: number };
+  settings: { hrInApp: boolean; recoveryHint: boolean; saveToHealth: boolean };
+};
+
+export type WatchEventType =
+  'SET_DONE' | 'START_SET' | 'EXTEND_REST' | 'PAUSE' | 'RESUME' | 'SKIP_EXERCISE' | 'NEXT_SIDE';
+
+export type WatchEvent = { id: string; type: WatchEventType; basedOnRev: number; watchT: number };
+
+/** A heart-rate sample on the watch clock (mapped to the phone clock on arrival). */
+export type HrSample = { t: number; bpm: number };
+
+export type WatchMessage =
+  | { kind: 'event'; event: WatchEvent }
+  | { kind: 'hr'; samples: HrSample[] }
+  | {
+      kind: 'hello';
+      watchNow: number;
+      appVersion: string;
+      /** Workout-write status on the watch. */
+      healthAccess?: 'notAsked' | 'granted' | 'denied';
+    }
+  | { kind: 'ack'; ids: string[] };
+
+/** settings 'watch'. */
+export type WatchSettings = {
+  hrInApp: boolean;
+  recoveryHint: boolean;
+  sayRecovery: boolean;
+  saveToHealth: boolean;
+};
+
+/** One AirPods motion sample: attitude quaternion (x, y, z, w), user acceleration and gravity in g. */
+export type HeadFrame = {
+  t: number;
+  q: [number, number, number, number];
+  acc: [number, number, number];
+  grav: [number, number, number];
+};
+
+/** Per-exercise head-motion rule (data in src/core/headmotion). */
+export type HeadRule = {
+  still?: { maxYawDeg: number; maxRollDeg: number; holdMs: number };
+  neck?: { maxPitchDeg: number; holdMs: number };
+  count?: { signal: 'vertical' | 'pitch'; status: 'learning' | 'ready' };
+};
+
+/** settings 'headMotion'. */
+export type HeadMotionSettings = { on: boolean; still: boolean; neck: boolean; count: boolean };
+
+export type HeadEvent =
+  { type: 'drift' | 'neck'; t: number } | { type: 'rep'; t: number; index: number };

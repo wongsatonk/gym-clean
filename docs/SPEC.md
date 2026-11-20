@@ -1670,8 +1670,9 @@ number below is a default held as data and tuned at a checkpoint. Every change t
 #### Claude brain (slice 3; planned 2026-11-18)
 Wongsaton at Checkpoint J: the coach should "talk naturally, as human"; 2026-11-18: "plan Claude next".
 Planner calls are in Decision "M12 slice 3 plan" and the open ones are M12-s3-q1…q8 (defaults below). This
-section wins over M10 phase C where they differ. **Release 1.17.0, after M13c (his answer to M13c-q4,
-2026-11-18).** M13c already ships the `CLAUDE_SENDS` / `CLAUDE_NEVER_SENDS` lists and a "Claude could help
+section wins over M10 phase C where they differ. **Release 1.18.0, after M14 (renumbered 2026-11-18 by his
+order "Go with 1 + 3 then 2 then 3": M14 Wrist and ears ships first as 1.17.0; was 1.17.0 after M13c per
+M13c-q4).** M13c already ships the `CLAUDE_SENDS` / `CLAUDE_NEVER_SENDS` lists and a "Claude could help
 with this" explain card with no request behind it; slice 3 reuses both, and his rule (2026-11-18: "If coach
 does not have information enough and need to send data to Claude Api, explain to user") means no request
 ever goes out before that explanation and his yes. He will add his key "soon".
@@ -2175,7 +2176,7 @@ arm avoid the error while lifting up".** Planner defaults are in PROGRESS Decisi
   bent over, do the counts match each arm, is Next arm easy to hit with a dumbbell in hand, and does the
   set-up card stay out of the way.
 
-### M13c — Library, abs and home polish (added 2026-11-18, after testing 1.15.2 on his iPhone; release 1.16.0; builds next, after M13b is merged, before M12 slice 3 (1.17.0) and M14 (1.18.0))
+### M13c — Library, abs and home polish (added 2026-11-18, after testing 1.15.2 on his iPhone; release 1.16.0; builds next, after M13b is merged, before M14 (1.17.0) and M12 slice 3 (1.18.0); order swapped 2026-11-18)
 Wongsaton (2026-11-18): **"I want to have background instead of just only black color in the app,
 expand/collapse voice selection in setting, search bar of the app, 3D demo badge in idle should show the 3d
 example when click it, user can see it from main screen doesn't need to start workout, also camera and learning
@@ -2279,7 +2280,7 @@ screens use a flat `#0d0f12`; in-workout screens are pure black (`.mood-track`).
      shows once a day a **"Claude could help with this"** card: in plain words what would be sent (from one
      data list, `CLAUDE_SENDS`, the same list M12 slice 3 uses) and what never is, and why. In 1.16.0 there is
      no Claude client and no key, so the card's only actions are **"Tell me when it's ready"** (sets the
-     existing `coach.claudeWanted`) and **Not now**; nothing is ever sent. M12 slice 3 (1.17.0) turns the card's
+     existing `coach.claudeWanted`) and **Not now**; nothing is ever sent. M12 slice 3 (1.18.0) turns the card's
      yes into the real request, still only after this explanation.
    - **Manual counting** for all of them in 1.16.0 (no "Camera" badge). Pallof Press and Dumbbell Side Bend are
      done one side then the other and **logged as reps per side, one number** (not the M13b Next-arm flow);
@@ -2328,7 +2329,7 @@ screens use a flat `#0d0f12`; in-workout screens are pure black (`.mood-track`).
 Timed holds (plank); camera rep counting for any abs exercise (first candidates for a later wave: Dumbbell Side
 Bend, front view; Cable Crunch, side view); abs added to a plan without the user choosing them; an "Add to
 today" button in the Library; editing exercises or adding your own; any Claude request, key field or client
-(M12 slice 3, 1.17.0); a new Apple tool; searching progress photos, measurements, Health data or the dev log;
+(M12 slice 3, 1.18.0); a new Apple tool; searching progress photos, measurements, Health data or the dev log;
 several user profiles on one phone; a sixth tab; light theme; photo or video backgrounds; any change to the
 Exercise / Rest / camera screens beyond the Practice entry.
 
@@ -2609,7 +2610,9 @@ type HealthProfile = { heightCm?: number; birthYear?: number; sex?: 'female' | '
 ### M14 — Wrist and ears: Apple Watch app + AirPods head motion (approved 2026-11-17; started 2026-11-18; builds after M13c, before M12 slice 3; release 1.17.0 — renumbered 2026-11-18 by his order "Go with 1 + 3 then 2 then 3", was 1.16.0, then 1.18.0)
 Wongsaton (2026-11-17), after being told AirPods head motion and an Apple Watch app were parked / out of
 scope: **"Add it and I need apple watch app too."** Both are in. Planner calls are in Decision "M14 Wrist and
-ears" (2026-11-17) and can be corrected. Branch `m14-wrist-ears`, cut from the M13 result. **iPhone app only**
+ears" (2026-11-17) and can be corrected; Decision "M14 starts first (release swap)" (2026-11-18) wins where it
+differs. Branch `m14-wrist-ears`, cut from `main` at 64eeb3f (1.16.1: M13, M13b, M13c and "Coach acts" merged);
+the coach facts patch 1.16.2 runs in parallel and M14 rebases onto it before its version task. **iPhone app only**
 (the PWA shows "Apple Watch and AirPods work in the iPhone app."). Hard rules in CLAUDE.md win everywhere.
 
 **Blocking for the watch part only (M14-q1):** whether a free Personal Team Apple ID can install and run a
@@ -2633,7 +2636,9 @@ is gender-neutral and says "you", and passes M13's gendered/owner-wording scan.
   `sessionDidDeactivate` (re-activating), or iOS ends the app in the background after a watch switch.
 - Free Personal Team: should work on paper; limits 10 App IDs per 7 days, 3 devices, 3 apps per device,
   7-day profiles (the watch app expires with the iPhone app). Task 2 proves it on his devices; its scratch apps
-  are deleted afterwards and never use Gym Clean's bundle id.
+  are deleted afterwards and never use Gym Clean's bundle id. Since 2026-11-18 the same team also provisions
+  his wife's iPhone, so his iPhone + her iPhone + his Series 9 would use all 3 device slots if the watch counts
+  as a device (not documented; task 2 records what Xcode says).
 - `transferUserInfo` does not deliver in the Simulator: the queued path is tested on his devices; simulator
   tests use `sendMessage` / `updateApplicationContext`.
 - Headphone-motion update rate is not documented: measured in task 2; core logic works from frame timestamps,
@@ -2646,7 +2651,8 @@ is gender-neutral and says "you", and passes M13's gendered/owner-wording scan.
    the next set is beyond the one-step lookahead in the snapshot.
    - Watch events map onto existing reducer events, no new reducer event: **Set done** → `SET_DONE`;
      **Start now** (on rest) → `START_SET`; **+30 s** → `EXTEND_REST`; **Pause / Resume** → `PAUSE` /
-     `RESUME`; **Skip exercise** (behind a confirm) → `SKIP_EXERCISE`.
+     `RESUME`; **Skip exercise** (behind a confirm) → `SKIP_EXERCISE`; **Next arm / Next leg** (one-sided
+     exercises, M13b) → `NEXT_SIDE` (added 2026-11-18; M13b's reducer event, so still no reducer change).
    - Every event has an id, the snapshot `rev` it was based on, and the watch tap time. The phone applies an
      event once (dedupe by id) and drops a stale one (its rev's exercise/set/phase no longer matches, e.g. he
      already tapped Set done on the phone). The tap time is mapped to the phone clock with the offset measured
@@ -2655,7 +2661,10 @@ is gender-neutral and says "you", and passes M13's gendered/owner-wording scan.
      the day's name. Starting from the watch is later.
 2. **What the watch shows** (one primary action per screen; original glyphs only):
    - **Exercise:** exercise name, **Set x of y** (warm-ups labelled), the rep target and the weight in his
-     unit, current heart rate (small), and a full-width **Set done** button.
+     unit, current heart rate (small), and a full-width **Set done** button. On the **first side of a
+     one-sided set** (M13b: right first, then left) the side ("Right arm") shows and the primary button is
+     **Next arm** / **Next leg** instead (Set done is not offered there, same rule as the phone); the phone
+     speaks the switch as it does today.
    - **Rest:** the countdown (largest thing on screen), the next set (name, set x of y, target), heart rate,
      the recovery line when it fires, and **Start now**.
    - **Controls** (swipe): Pause / Resume, +30 s, Skip exercise (confirm). **Summary** at the end: sets done,
@@ -2749,6 +2758,16 @@ is gender-neutral and says "you", and passes M13's gendered/owner-wording scan.
 - **M13 first launch:** no new pages. The motion permission is asked from Settings on first use; the watch's
   Health access is asked on the watch at its first workout session; neither is in the first-launch flow.
   `OwnerSurface` gains the clip recorder.
+- **M13b one-arm sets (2026-11-18):** the watch gets the Next arm / Next leg step (`NEXT_SIDE`), and the
+  snapshot carries the current side; per-side counts stay in `SetLog.sides` (unchanged). Head-counted reps
+  never apply to the one-sided list (Seated One-Leg Calf Raise has no head rule).
+- **M13c (2026-11-18):** Settings search (`settingsIndex.ts`) gains "Apple Watch" and "AirPods" items (shown
+  only where those sections render); a vendored Dumbbell Shrug joins the Library like any catalog exercise (no
+  new Library group or badge); Practice (M13c) never starts head motion or sends watch snapshots (no session).
+- **M13 Self-check:** gains "Apple Watch" and "AirPods" rows that only read stored states and never prompt; a
+  phone with no watch / no AirPods reads "Not used" and still counts as ready.
+- **M11 own-source filter:** workouts written by the watch app (bundle id `<iOS id>.watchkitapp`) count as the
+  app's own source, so a saved watch workout is never read back into the weekly load.
 
 #### Non-goals
 Starting or editing a workout on the watch; a watch complication or Smart Stack widget; the watch working
@@ -2783,14 +2802,16 @@ using head motion during rest; the paid Apple Developer account unless M14-q1 ne
 //   head?: { stillPct?: number; hints?: number; counted?: number };
 type WatchPhase = 'idle' | 'exercise' | 'rest' | 'summary';
 type WatchSetView = { name: string; setNo: number; setCount: number; warmup?: true;
-  repsText: string; weightText: string };                       // texts made on the phone, in his unit
+  repsText: string; weightText: string;                         // texts made on the phone, in his unit
+  side?: { now: WorkSide; label: string; first: boolean } };    // M13b one-sided sets; label "Right arm"
 type WatchSnapshot = { v: 1; rev: number; sentAt: number; sessionId: string | null; phase: WatchPhase;
   paused: boolean; dayName?: string; current?: WatchSetView;
   rest?: { endsAt: number; targetSec: number };
   next?: WatchSetView & { restSec: number };                   // one-step lookahead for offline Set done
   summary?: { sets: number; minutes: number; avgBpm?: number };
   settings: { hrInApp: boolean; recoveryHint: boolean; saveToHealth: boolean } };
-type WatchEventType = 'SET_DONE' | 'START_SET' | 'EXTEND_REST' | 'PAUSE' | 'RESUME' | 'SKIP_EXERCISE';
+type WatchEventType = 'SET_DONE' | 'START_SET' | 'EXTEND_REST' | 'PAUSE' | 'RESUME' | 'SKIP_EXERCISE'
+  | 'NEXT_SIDE';                                               // M13b, added 2026-11-18
 type WatchEvent = { id: string; type: WatchEventType; basedOnRev: number; watchT: number };
 type HrSample = { t: number; bpm: number };                    // watch clock, mapped on the phone
 type WatchMessage = { kind: 'event'; event: WatchEvent } | { kind: 'hr'; samples: HrSample[] }
@@ -2848,7 +2869,8 @@ Recovery rule (data, `src/core/watch/hrRules.ts`, tuned at Checkpoint L): after 
   `transferUserInfo` is device-only and checked at Checkpoint L); watch screenshots of exercise, rest, controls, summary,
   not-connected on a 41 mm and a 46 mm (or Ultra) watch.
 - 390×844 screenshots: Rest with heart rate + recovery line, Settings → Apple Watch, Settings → AirPods, the why
-  page, the clip recorder (owner mode on). Version 1.18.0 with What's New pages.
+  page, the clip recorder (owner mode on), Self-check with the two new rows. Version 1.17.0 with What's New
+  pages.
 - 🧍 **Checkpoint L** (gym, watch + AirPods on, a few sessions): phone in the pocket for one session and on the
   floor for another; Set done / Start now / Pause from the watch; haptics at 10 s and rest end; behaviour when
   he walks away from the phone and back; heart rate on the Rest screen and the recovery line (too early? too

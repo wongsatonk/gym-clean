@@ -22,6 +22,12 @@
 //   - plugins: every ios/App/App/Plugins/<Name> is registered in AppViewController, the storyboard
 //     uses AppViewController, the npm Capacitor plugins are in CapApp-SPM/Package.swift; with --app
 //     the built binary also contains each plugin
+//   - the Apple Watch app (M14): its sources, Info.plist (companion id, both Health strings, the
+//     workout-processing background mode) and Xcode target (watchOS 26.0, embedded in the iPhone
+//     app's Watch/ folder, same version and build number); with --app the embedded
+//     Watch/GymWatch Watch App.app itself: present, same version/build as the iPhone app, the
+//     iPhone app's id + ".watchkitapp", and the same GymSourceTree stamp (built from the same tree;
+//     `--tree <stamp>` also pins the stamp, which npm run ios:install passes)
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -38,6 +44,15 @@ export const WASM_FILES = [
 export const MODEL = 'models/pose_landmarker_lite.task';
 /** Local plugins that must exist and be registered (more are picked up from Plugins/). */
 export const REQUIRED_LOCAL_PLUGINS = ['GymBrain', 'GymSpeech', 'GymHealth'];
+/** The Apple Watch app (M14 task 14): one target embedded in the iPhone app, never standalone. */
+export const WATCH = {
+  dir: 'ios/App/GymWatch Watch App',
+  target: 'GymWatch Watch App',
+  app: 'GymWatch Watch App.app',
+  minOs: '26.0',
+  backgroundMode: 'workout-processing',
+  healthKeys: ['NSHealthShareUsageDescription', 'NSHealthUpdateUsageDescription'],
+};
 /** Files that only the web (PWA) build makes. Any of them means the wrong build was synced. */
 const WEB_ONLY = [/^sw\.js$/, /^registerSW\.js$/, /^workbox-.*\.js$/, /^manifest\.webmanifest$/];
 
@@ -101,7 +116,11 @@ function walk(dir, { skip = () => false } = {}) {
   return out;
 }
 
-/** Top-level string values of a plist (XML or binary). Binary plists go through macOS plutil. */
+/**
+ * Values of a plist (XML or binary): strings, booleans and arrays of strings, by key (the first
+ * occurrence wins, so nested dicts never override a top-level key read earlier). Binary plists go
+ * through macOS plutil.
+ */
 export function readPlist(path) {
   const buf = readFileSync(path);
   let xml = buf.toString('utf8');
@@ -118,6 +137,14 @@ export function readPlist(path) {
   const values = {};
   for (const m of xml.matchAll(/<key>([^<]+)<\/key>\s*<string>([^<]*)<\/string>/g)) {
     values[m[1]] ??= unescape(m[2]);
+  }
+  for (const m of xml.matchAll(/<key>([^<]+)<\/key>\s*<(true|false)\s*\/>/g)) {
+    values[m[1]] ??= m[2] === 'true';
+  }
+  for (const m of xml.matchAll(
+    /<key>([^<]+)<\/key>\s*<array>\s*((?:<string>[^<]*<\/string>\s*)*)<\/array>/g,
+  )) {
+    values[m[1]] ??= [...m[2].matchAll(/<string>([^<]*)<\/string>/g)].map((s) => unescape(s[1]));
   }
   return values;
 }
@@ -146,15 +173,19 @@ export function npmPlugins(pkg) {
     });
 }
 
-/** Which usage strings the code needs: { key, evidence }[] (first matching file per key). */
-export function requiredUsageKeys(root) {
+/**
+ * Which usage strings the code needs: { key, evidence }[] (first matching file per key).
+ * Default: the iPhone app (Swift under ios/App/App + TypeScript under src/). `swiftDir` + `web:
+ * false` scan another native target instead (the watch app).
+ */
+export function requiredUsageKeys(root, { swiftDir = IOS_APP, web = true } = {}) {
   const isTest = (p) => /\.test\.|\/Tests?\//.test(p) || /\/e2e\//.test(p);
   const files = [
-    ...walk(join(root, IOS_APP), {
+    ...walk(join(root, swiftDir), {
       skip: (p, e) =>
         (e.isDirectory() && (basename(p) === 'public' || basename(p) === '.build')) || isTest(p),
     }).filter((p) => p.endsWith('.swift')),
-    ...walk(join(root, 'src')).filter((p) => /\.(ts|js)$/.test(p) && !isTest(p)),
+    ...(web ? walk(join(root, 'src')).filter((p) => /\.(ts|js)$/.test(p) && !isTest(p)) : []),
   ];
   // Whole-line comments don't ask for anything.
   const code = (p) =>
@@ -268,7 +299,154 @@ export function checkUsageStrings(plist, required, where) {
   for (const { key, evidence } of required) {
     const v = plist[key];
     if (v === undefined) problems.push(`${where} has no ${key} (needed by ${evidence})`);
-    else if (!v.trim() || /\$\(/.test(v)) problems.push(`${where} ${key} is empty or unexpanded`);
+    else if (typeof v !== 'string' || !v.trim() || /\$\(/.test(v))
+      problems.push(`${where} ${key} is empty or unexpanded`);
+  }
+  return problems;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apple Watch app (M14 task 14)
+
+/** The watch Info.plist keys every build needs, built or not. */
+function checkWatchPlistKeys(plist, where) {
+  const problems = [];
+  if (plist.WKApplication !== true) {
+    problems.push(`${where} lacks WKApplication = true (not a single-target watch app)`);
+  }
+  if (plist.WKRunsIndependentlyOfCompanionApp === true) {
+    problems.push(`${where} says the watch app runs without the iPhone app (it must not)`);
+  }
+  if (
+    typeof plist.WKCompanionAppBundleIdentifier !== 'string' ||
+    !plist.WKCompanionAppBundleIdentifier.trim()
+  ) {
+    problems.push(`${where} has no WKCompanionAppBundleIdentifier`);
+  }
+  for (const key of WATCH.healthKeys) {
+    const v = plist[key];
+    if (v === undefined) problems.push(`${where} has no ${key} (the watch reads heart rate)`);
+    else if (typeof v !== 'string' || !v.trim() || /\$\(/.test(v))
+      problems.push(`${where} ${key} is empty or unexpanded`);
+  }
+  const modes = plist.UIBackgroundModes;
+  if (!Array.isArray(modes) || !modes.includes(WATCH.backgroundMode)) {
+    problems.push(`${where} UIBackgroundModes lacks ${WATCH.backgroundMode}`);
+  }
+  if (!('GymSourceTree' in plist)) problems.push(`${where} has no GymSourceTree key`);
+  return problems;
+}
+
+/** The watch target in the source tree: files, Info.plist and the Xcode project. */
+export function checkWatchSource(root) {
+  const dir = join(root, WATCH.dir);
+  if (!exists(dir)) {
+    return [`${WATCH.dir} is missing: the iPhone app must embed the Apple Watch app`];
+  }
+  const problems = [];
+  const plistPath = join(dir, 'Info.plist');
+  if (!exists(plistPath)) {
+    problems.push(`${WATCH.dir}/Info.plist is missing`);
+  } else {
+    const plist = readPlist(plistPath);
+    const where = 'watch Info.plist';
+    problems.push(...checkWatchPlistKeys(plist, where));
+    // Any other permission the watch code asks for (the Health strings are always required above).
+    const others = requiredUsageKeys(root, { swiftDir: WATCH.dir, web: false }).filter(
+      (k) => !WATCH.healthKeys.includes(k.key),
+    );
+    problems.push(...checkUsageStrings(plist, others, where));
+    if (plist.CFBundleShortVersionString !== '$(MARKETING_VERSION)') {
+      problems.push(`${where} CFBundleShortVersionString must be $(MARKETING_VERSION)`);
+    }
+    if (plist.CFBundleVersion !== '$(CURRENT_PROJECT_VERSION)') {
+      problems.push(`${where} CFBundleVersion must be $(CURRENT_PROJECT_VERSION)`);
+    }
+  }
+  const pbxPath = join(root, PBXPROJ);
+  if (!exists(pbxPath)) return problems; // checkProjectVersion reports the missing project
+  const pbx = readFileSync(pbxPath, 'utf8');
+  if (!new RegExp(`isa = PBXNativeTarget;[^}]*?name = "${WATCH.target}";`, 's').test(pbx)) {
+    problems.push(`project.pbxproj has no "${WATCH.target}" target`);
+    return problems;
+  }
+  const minOs = [
+    ...new Set(
+      [...pbx.matchAll(/\bWATCHOS_DEPLOYMENT_TARGET = ([^;]+);/g)].map((m) => m[1].trim()),
+    ),
+  ];
+  if (minOs.length !== 1 || minOs[0] !== WATCH.minOs) {
+    problems.push(
+      `watch deployment target is ${minOs.join(', ') || 'missing'}, expected watchOS ${WATCH.minOs}`,
+    );
+  }
+  const embed =
+    /isa = PBXCopyFilesBuildPhase;[^}]*?dstPath = "\$\(CONTENTS_FOLDER_PATH\)\/Watch";[^}]*?files = \(([^)]*)\)/s.exec(
+      pbx,
+    );
+  if (!embed || !embed[1].includes(`${WATCH.app} in`)) {
+    problems.push(`the App target does not embed ${WATCH.app} in its Watch/ folder`);
+  }
+  const { builds } = readIosVersion(pbx);
+  if (builds.length > 1) {
+    problems.push(
+      `Xcode CURRENT_PROJECT_VERSION differs between targets/configurations (${builds.join(', ')}). Run npm run ios:version -- --build.`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * --app: the watch app embedded in a built App.app. `ios` = the iPhone app's Info.plist values;
+ * `tree` (optional) = the GymSourceTree stamp both apps must carry.
+ */
+export function checkWatchApp(appDir, { version, ios, tree }) {
+  const watchDir = join(appDir, 'Watch');
+  const found = exists(watchDir) ? readdirSync(watchDir).filter((f) => f.endsWith('.app')) : [];
+  if (!found.includes(WATCH.app)) {
+    return [
+      `the built app has no Watch/${WATCH.app}${found.length ? ` (found ${found.join(', ')})` : ''}: the Apple Watch app is not embedded`,
+    ];
+  }
+  const watchApp = join(watchDir, WATCH.app);
+  const plistPath = join(watchApp, 'Info.plist');
+  if (!exists(plistPath)) return [`Watch/${WATCH.app}/Info.plist is missing`];
+  const w = readPlist(plistPath);
+  const where = 'built watch Info.plist';
+  const problems = [...checkWatchPlistKeys(w, where)];
+  if (w.CFBundleShortVersionString !== version) {
+    problems.push(
+      `the watch app is version ${w.CFBundleShortVersionString}, package.json is ${version}`,
+    );
+  }
+  if (w.CFBundleVersion !== ios.CFBundleVersion) {
+    problems.push(
+      `the watch app is build ${w.CFBundleVersion}, the iPhone app is build ${ios.CFBundleVersion}`,
+    );
+  }
+  if (ios.CFBundleIdentifier && w.CFBundleIdentifier !== `${ios.CFBundleIdentifier}.watchkitapp`) {
+    problems.push("the watch app's bundle id is not the iPhone app's id + .watchkitapp");
+  }
+  if (ios.CFBundleIdentifier && w.WKCompanionAppBundleIdentifier !== ios.CFBundleIdentifier) {
+    problems.push("the watch app's WKCompanionAppBundleIdentifier is not the iPhone app's id");
+  }
+  if (w.MinimumOSVersion !== WATCH.minOs) {
+    problems.push(`the watch app needs watchOS ${w.MinimumOSVersion}, expected ${WATCH.minOs}`);
+  }
+  const exe = w.CFBundleExecutable;
+  if (!exe || !exists(join(watchApp, exe))) {
+    problems.push(`the watch app has no executable${exe ? ` (${exe})` : ''}`);
+  }
+  if (!w.GymSourceTree || !ios.GymSourceTree) {
+    problems.push(
+      'the iPhone or watch app has no GymSourceTree stamp (build with npm run ios:install)',
+    );
+  } else if (w.GymSourceTree !== ios.GymSourceTree) {
+    problems.push(
+      `the watch app was built from ${w.GymSourceTree}, the iPhone app from ${ios.GymSourceTree} (stale watch app)`,
+    );
+  } else if (tree && ios.GymSourceTree !== tree) {
+    problems.push(`the built apps are from ${ios.GymSourceTree}, expected ${tree}`);
   }
   return problems;
 }
@@ -365,7 +543,7 @@ export function checkPluginBinaries(appDir, names) {
  * Run every check. `app` = path to a built App.app (optional).
  * Returns { problems, info } where info has version/build for the caller to print.
  */
-export function checkNativeBundle({ root, app } = {}) {
+export function checkNativeBundle({ root, app, tree } = {}) {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const version = pkg.version;
   const plugins = npmPlugins(pkg);
@@ -404,8 +582,17 @@ export function checkNativeBundle({ root, app } = {}) {
     problems.push(
       ...checkUsageStrings(plist, requiredUsageKeys(root), app ? 'built Info.plist' : 'Info.plist'),
     );
+    if (app) {
+      problems.push(...checkWatchApp(app, { version, ios: plist, tree }));
+      const wPlist = join(app, 'Watch', WATCH.app, 'Info.plist');
+      if (exists(wPlist)) {
+        const w = readPlist(wPlist);
+        info.watch = { version: w.CFBundleShortVersionString, build: w.CFBundleVersion };
+      }
+    }
   }
 
+  problems.push(...checkWatchSource(root));
   problems.push(...checkCapacitorConfig(join(base, 'capacitor.config.json'), { appId, plugins }));
   problems.push(...checkPluginSources(root, { plugins }));
   if (app) {
@@ -425,12 +612,15 @@ function main(argv) {
   };
   const root = resolve(opt('--root') ?? fileURLToPath(new URL('..', import.meta.url)));
   const appArg = opt('--app');
-  if (argv.includes('--app') && !appArg) {
-    console.error('usage: check-native-bundle.mjs [--root <dir>] [--app <path to App.app>]');
+  const tree = opt('--tree');
+  if ((argv.includes('--app') && !appArg) || (argv.includes('--tree') && !tree)) {
+    console.error(
+      'usage: check-native-bundle.mjs [--root <dir>] [--app <path to App.app> [--tree <stamp>]]',
+    );
     return 2;
   }
   const app = appArg ? resolve(appArg) : undefined;
-  const { problems, info } = checkNativeBundle({ root, app });
+  const { problems, info } = checkNativeBundle({ root, app, tree });
   const what = app ? `built app ${app}` : `${IOS_APP}/public`;
   if (problems.length) {
     console.error(`Native bundle check FAILED for ${what} (${problems.length} problem(s)):`);
@@ -439,7 +629,10 @@ function main(argv) {
     return 1;
   }
   const build = info.build ? ` (build ${info.build})` : '';
-  console.log(`Native bundle check passed for ${what}: version ${info.version}${build}.`);
+  const watch = info.watch
+    ? `, Apple Watch app ${info.watch.version} (build ${info.watch.build})`
+    : '';
+  console.log(`Native bundle check passed for ${what}: version ${info.version}${build}${watch}.`);
   return 0;
 }
 

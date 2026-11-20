@@ -950,6 +950,60 @@ describe('Settings: Search and jump targets (M13c)', () => {
   });
 });
 
+describe('settingsScreen M14 rows: Apple Watch, AirPods', () => {
+  function renderM14(extra: Partial<SettingsActions>) {
+    return asFake(
+      settingsScreen(props(), {
+        onAccent: () => {},
+        onSpokenCount: () => {},
+        onCoachTips: () => {},
+        onHandsFree: () => {},
+        onUnit: () => {},
+        onCameraTest: () => {},
+        onTab: () => {},
+        onHealth: () => {},
+        onCoachSettings: () => {},
+        ...extra,
+      }),
+    );
+  }
+  const keys = (el: FakeEl) => el.byClass('set-section').map((s) => s.getAttribute('data-section'));
+
+  it('no callbacks → no rows (the PWA, older wiring)', () => {
+    const el = renderM14({});
+    expect(keys(el)).not.toContain('watch');
+    expect(keys(el)).not.toContain('airpods');
+    expect(el.find((e) => e.hasAttribute('data-watch-open'))).toHaveLength(0);
+    expect(el.find((e) => e.hasAttribute('data-airpods-open'))).toHaveLength(0);
+  });
+
+  it('each renders only with its own callback', () => {
+    expect(keys(renderM14({ onWatch: () => {} }))).not.toContain('airpods');
+    expect(keys(renderM14({ onAirPods: () => {} }))).not.toContain('watch');
+  });
+
+  it('Apple Watch and AirPods sit right after Health, before Coach; each opens its screen', () => {
+    const log: string[] = [];
+    const el = renderM14({
+      onWatch: () => log.push('watch'),
+      onAirPods: () => log.push('airpods'),
+    });
+    const k = keys(el);
+    expect(k.indexOf('watch')).toBe(k.indexOf('health') + 1);
+    expect(k.indexOf('airpods')).toBe(k.indexOf('watch') + 1);
+    expect(k.indexOf('coach')).toBe(k.indexOf('airpods') + 1);
+    const watch = byAttr(el, 'data-section', 'watch');
+    expect(watch.getAttribute('id')).toBe(settingsSectionId('watch'));
+    expect(watch.getAttribute('tabindex')).toBe('-1');
+    one(el, (e) => e.hasAttribute('data-watch-open'), 'watch open').click();
+    one(el, (e) => e.hasAttribute('data-airpods-open'), 'airpods open').click();
+    expect(log).toEqual(['watch', 'airpods']);
+    for (const s of ['watch', 'airpods'])
+      for (const p of byAttr(el, 'data-section', s).byTag('p'))
+        expect(checkCopy(p.textContent), p.textContent).toEqual({ ok: true, hits: [] });
+  });
+});
+
 describe('settingsScreen M13d task 19: notes behind "More"', () => {
   function renderAll(over: Partial<SettingsProps> = {}) {
     return asFake(

@@ -372,4 +372,53 @@ export const WHATS_NEW_PAGES: readonly WhatsNewPage[] = [
     tryIt: 'today',
     icon: 'spark',
   },
+  // 1.17.0: M14 "Wrist and ears" (Apple Watch remote, heart rate on Rest, Save to Apple Health,
+  // AirPods head hints and head-counted reps). All iPhone-only; `WhatsNewPage` has no platform
+  // field, so each page starts "In the iPhone app,". Heart-rate copy also passes the M11 list
+  // (`checkHealthCopy`). The 1.16.2 (coach facts) and 1.16.3 (M13d) pages go before this block.
+  {
+    release: '1.17.0',
+    id: 'watch-remote',
+    title: 'Apple Watch remote',
+    what: 'In the iPhone app, tap Set done, Start now, Pause or Next arm on your Apple Watch. It taps your wrist when rest ends.',
+    why: 'Keep your phone unlocked with the screen on, in a pocket or on the floor. Health asks for access at your first watch workout.',
+    tryIt: 'settings/watch',
+    icon: 'timer',
+  },
+  {
+    release: '1.17.0',
+    id: 'watch-heart-rate',
+    title: 'Heart rate on Rest',
+    what: 'In the iPhone app, Rest shows the heart rate from your Apple Watch. Each set keeps its average and highest, on this phone.',
+    why: 'When it has come back down, Rest says: Heart rate back down. Ready when you are.',
+    tryIt: 'settings/watch',
+    icon: 'trend',
+  },
+  {
+    release: '1.17.0',
+    id: 'save-to-health',
+    title: 'Save to Apple Health',
+    what: 'In the iPhone app, Save to Apple Health saves each session as a Strength Training workout. It is off until you turn it on.',
+    why: 'Either way, the heart rate and calories your watch measures during the session stay in Health, like your other Apple Watch readings.',
+    tryIt: 'settings/watch',
+    icon: 'check',
+  },
+  {
+    release: '1.17.0',
+    id: 'airpods-head',
+    title: 'Keep your head still',
+    what: 'In the iPhone app, AirPods can remind you to keep your head still and your neck long during a set.',
+    why: 'The hint is spoken between reps, never over a count. It is off until you turn it on, and it stays on this phone.',
+    tryIt: 'settings/airpods',
+    icon: 'speaker',
+  },
+  {
+    release: '1.17.0',
+    id: 'head-count',
+    title: 'Calf raises and shrugs counted',
+    what: 'In the iPhone app, AirPods count calf raises and the new dumbbell shrug from how your head moves.',
+    why: 'Head counting is still learning, so fix the count on Rest if it is off.',
+    tryIt: 'settings/airpods',
+    icon: 'bars',
+  },
 ];

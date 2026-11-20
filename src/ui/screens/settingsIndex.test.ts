@@ -35,6 +35,8 @@ function renderAll(owner: boolean): FakeEl {
     onPlanChanges: noop,
     onMyGym: noop,
     onHealth: noop,
+    onWatch: noop,
+    onAirPods: noop,
     onTodos: noop,
     onWhatsNew: noop,
     onIntake: noop,
@@ -182,6 +184,40 @@ describe('SETTINGS_SEARCH_ITEMS', () => {
     expect(ids).not.toContain('accent');
     expect(ids).not.toContain('background');
     expect(ids).toContain('voice');
+  });
+
+  it('M14: finds Apple Watch and AirPods by their words', () => {
+    const index = buildSearchIndex(settingsSearchItems({ owner: true }));
+    const first = (q: string) => search(index, q)[0]?.id;
+    const ids = (q: string) => search(index, q).map((h) => h.id);
+    expect(first('apple watch')).toBe('watch');
+    expect(first('watch')).toBe('watch');
+    expect(first('airpods')).toBe('airpods');
+    expect(first('head')).toBe('airpods');
+    expect(first('neck')).toBe('airpods');
+    expect(ids('heart rate')).toContain('watch');
+    expect(ids('save to health')).toContain('watch');
+    // Health keeps its own word.
+    expect(first('health')).toBe('health');
+  });
+
+  it('M14: Apple Watch and AirPods are found only where Settings shows them (has)', () => {
+    // The PWA: app.ts passes no onWatch / onAirPods, so `has` says no for those keys.
+    const pwa = settingsSearchItems({
+      owner: false,
+      has: (k) => k !== 'watch' && k !== 'airpods',
+    }).map((i) => i.id);
+    expect(pwa).not.toContain('watch');
+    expect(pwa).not.toContain('airpods');
+    const app = settingsSearchItems({ owner: false, has: () => true });
+    expect(app.find((i) => i.id === 'watch')?.section).toBe('watch');
+    expect(app.find((i) => i.id === 'airpods')?.section).toBe('airpods');
+    expect(settingsSectionFor('watch', false)).toBe('watch');
+    expect(settingsSectionFor('airpods', true)).toBe('airpods');
+    // The sections those keys name are the ones Settings renders with the callbacks.
+    const keys = sectionKeys(renderAll(false));
+    expect(keys).toContain('watch');
+    expect(keys).toContain('airpods');
   });
 
   it('unknown ids have no section', () => {

@@ -22,6 +22,10 @@ const REL_RE = REL.replace(/\./g, '\\.');
  *   permission, nothing is spoken and no request leaves the device.
  * - iPhone app with fake plugins: all ready, and two failing with their one-line fixes; "Copy
  *   results" puts plain text on the clipboard.
+ * - M14 (task 21b) "Apple Watch" and "AirPods" rows, through the real bridges over the fake
+ *   GymWatch / GymHeadMotion plugins: a phone with neither reads "Not used" and still all ready;
+ *   with both set up "Ready"; Health access off / motion access off are the two warnings with
+ *   their fixes. Only reads are called: no motion prompt, no start, nothing sent to the watch.
  * - The wired screen in the real app (Settings → Self-check, route settings/selfcheck), owner off
  *   (a fresh install) and on: the build hash shows only with owner mode on — in the version row,
  *   the header line and the copied text.
@@ -32,10 +36,14 @@ declare global {
   interface Window {
     __spoken: string[];
     __asked: string[];
-    __mountSelfCheck: (mode: 'web' | 'native-ok' | 'native-two-fail') => void;
+    __mountSelfCheck: (mode: Mode) => void;
     __copied: string[];
+    /** Every call the fake watch / AirPods plugins saw, and how many motion prompts would show. */
+    __wrist: () => { watch: string[]; airpods: string[]; prompts: number };
   }
 }
+
+type Mode = 'web' | 'native-ok' | 'native-two-fail' | 'native-wrist-ready' | 'native-wrist-off';
 
 const screen = (page: Page) => page.locator('main[data-screen="selfcheck"]');
 const summary = (page: Page) => page.locator('[data-selfcheck-summary]');
@@ -89,11 +97,46 @@ async function setup(page: Page): Promise<void> {
     const view = await import('/src/ui/screens/selfCheck.ts' as string);
     const runs = await import('/src/ui/selfCheckRuns.ts' as string);
     const { GymDb } = await import('/src/data/db.ts' as string);
+    const { createWatch } = await import('/src/native/watch.ts' as string);
+    const { createFakeWatch } = await import('/src/native/fakeWatch.ts' as string);
+    const { createHeadMotion } = await import('/src/native/headMotion.ts' as string);
+    const { createFakeHeadMotion } = await import('/src/native/fakeHeadMotion.ts' as string);
     const db = new GymDb();
+    type Calls = { calls: string[]; prompts?: number };
+    let watchState: Calls = { calls: [] };
+    let airpodsState: Calls = { calls: [], prompts: 0 };
+    window.__wrist = () => ({
+      watch: [...watchState.calls],
+      airpods: [...airpodsState.calls],
+      prompts: airpodsState.prompts ?? 0,
+    });
+    /** Mode → the watch link, the watch's Health access, the AirPods state and switch. */
+    const wrist = (mode: Mode) => {
+      const w =
+        mode === 'native-wrist-ready' || mode === 'native-wrist-off'
+          ? { status: 'reachable', access: mode === 'native-wrist-ready' ? 'granted' : 'denied' }
+          : { status: 'noWatch', access: null };
+      const fw = createFakeWatch({ status: w.status });
+      const fh = createFakeHeadMotion({
+        availability: 'available',
+        authorization: mode === 'native-wrist-off' ? 'denied' : 'granted',
+      });
+      watchState = fw.state;
+      airpodsState = fh.state;
+      const watch = createWatch(fw.cap.Plugins.GymWatch);
+      const hm = createHeadMotion(fh.plugin);
+      return {
+        watch: () => ok(watch),
+        watchHealthAccess: () => ok(w.access),
+        headMotion: () => ok(hm),
+        headMotionOn: () => ok(mode === 'native-wrist-ready' || mode === 'native-wrist-off'),
+      };
+    };
     const ok = <T>(v: T) => Promise.resolve(v);
     // A fake store that reads back what was written.
     const m = new Map<string, unknown>();
-    const fakes = (twoFail: boolean) => ({
+    const fakes = (mode: Mode, twoFail: boolean) => ({
+      ...wrist(mode),
       release: '1.15.0',
       build: 'abc1234',
       native: true,
@@ -127,7 +170,7 @@ async function setup(page: Page): Promise<void> {
           native: false,
         });
       } else {
-        deps = fakes(mode === 'native-two-fail');
+        deps = fakes(mode, mode === 'native-two-fail');
       }
       document.body.replaceChildren(
         view.selfCheckScreen(
@@ -190,11 +233,11 @@ test('web: the real checks run without a prompt, a request off the phone or a wo
   await expect(row(page, 'storage')).toHaveAttribute('data-state', 'ok');
   await expect(row(page, 'voice')).toContainText('1 English voice');
   await expect(row(page, 'version')).toContainText('1.15.0 (build abc1234), web app');
-  for (const id of ['brain', 'speech', 'notifications', 'health']) {
+  for (const id of ['brain', 'speech', 'notifications', 'health', 'watch', 'airpods']) {
     await expect(row(page, id)).toHaveAttribute('data-state', 'info');
     await expect(row(page, id)).toContainText('iPhone app only');
   }
-  await expect(summary(page)).toHaveText('All 8 ready');
+  await expect(summary(page)).toHaveText('All 10 ready');
   expect(await getSetting(page, 'selfCheckTemp')).toBeUndefined();
 
   expect(await page.evaluate(() => window.__asked)).toEqual([]);
@@ -208,14 +251,14 @@ test('web: the real checks run without a prompt, a request off the phone or a wo
   await shot(page, 'selfcheck-web', (n) => testInfo.outputPath(n));
 });
 
-test('iPhone app, all ready: "All 8 ready", every row OK as a word and an icon', async ({
+test('iPhone app, all ready: "All 10 ready", every row OK as a word and an icon', async ({
   page,
 }, testInfo) => {
   await setup(page);
   await page.evaluate(() => window.__mountSelfCheck('native-ok'));
-  await expect(summary(page)).toHaveText('All 8 ready');
+  await expect(summary(page)).toHaveText('All 10 ready');
   const rows = page.locator('[data-check]');
-  await expect(rows).toHaveCount(9);
+  await expect(rows).toHaveCount(11);
   for (const r of await rows.all()) {
     await expect(r.locator('svg')).toHaveCount(1);
     await expect(r.locator('.selfcheck-word')).toHaveText(/^(OK|Info)$/);
@@ -256,7 +299,7 @@ test('iPhone app, two failing: fixes shown, Run again, Copy results is plain tex
     'Version 1.15.0 (build abc1234)',
     '2 need attention',
   ]);
-  expect(lines).toHaveLength(12);
+  expect(lines).toHaveLength(14);
   expect(text).toContain(
     "Pose engine (camera reps): Failed. couldn't load vision_wasm_internal.js",
   );
@@ -265,6 +308,82 @@ test('iPhone app, two failing: fixes shown, Run again, Copy results is plain tex
   await page.locator('[data-selfcheck-again]').click();
   await expect(summary(page)).toHaveText('2 need attention');
   expect(await page.evaluate(() => window.__spoken)).toEqual([]);
+});
+
+test.describe('M14: Apple Watch and AirPods rows (read only, never prompt)', () => {
+  test('a phone with neither: both rows "Not used", still all ready, only reads called', async ({
+    page,
+  }, testInfo) => {
+    await setup(page);
+    await page.evaluate(() => window.__mountSelfCheck('native-ok'));
+    await expect(summary(page)).toHaveText('All 10 ready');
+    await expect(summary(page)).toHaveAttribute('data-tone', 'ready');
+    for (const id of ['watch', 'airpods']) {
+      await expect(row(page, id)).toHaveAttribute('data-state', 'info');
+      await expect(row(page, id).locator('.selfcheck-detail')).toHaveText(/^Not used\./);
+      await expect(row(page, id).locator('[data-check-fix]')).toHaveCount(0);
+    }
+    await expect(row(page, 'watch').locator('.selfcheck-name')).toHaveText('Apple Watch');
+    await expect(row(page, 'airpods').locator('.selfcheck-name')).toHaveText('AirPods');
+    // No watch: status read once. AirPods switch off: the plugin isn't even read.
+    expect(await page.evaluate(() => window.__wrist())).toEqual({
+      watch: ['status'],
+      airpods: [],
+      prompts: 0,
+    });
+    expect(await page.evaluate(() => window.__spoken)).toEqual([]);
+    await readable(page);
+    await shot(page, 'm14-selfcheck-neither', (n) => testInfo.outputPath(n));
+  });
+
+  test('watch and AirPods set up: both "Ready"', async ({ page }, testInfo) => {
+    await setup(page);
+    await page.evaluate(() => window.__mountSelfCheck('native-wrist-ready'));
+    await expect(summary(page)).toHaveText('All 10 ready');
+    for (const id of ['watch', 'airpods']) {
+      await expect(row(page, id)).toHaveAttribute('data-state', 'ok');
+      await expect(row(page, id).locator('.selfcheck-word')).toHaveText('OK');
+      await expect(row(page, id).locator('.selfcheck-detail')).toHaveText('Ready');
+    }
+    const calls = await page.evaluate(() => window.__wrist());
+    expect(calls.watch).toEqual(['status']);
+    expect(calls.airpods).toEqual(['availability', 'authorization']);
+    expect(calls.prompts).toBe(0);
+    await readable(page);
+    await shot(page, 'm14-selfcheck-ready', (n) => testInfo.outputPath(n));
+  });
+
+  test('Health access off and motion access off: two warnings with how to allow each', async ({
+    page,
+  }, testInfo) => {
+    await setup(page);
+    await page.evaluate(() => window.__mountSelfCheck('native-wrist-off'));
+    await expect(summary(page)).toHaveText('2 need attention');
+    await expect(summary(page)).toHaveAttribute('data-tone', 'attention');
+    await expect(row(page, 'watch')).toHaveAttribute('data-state', 'warn');
+    await expect(row(page, 'watch').locator('.selfcheck-word')).toHaveText('Warning');
+    await expect(row(page, 'watch').locator('.selfcheck-detail')).toHaveText(
+      'Health access off: heart rate is off.',
+    );
+    await expect(row(page, 'watch').locator('[data-check-fix]')).toContainText(
+      'open the Health app on your iPhone, tap your picture, then Apps, then Gym Clean.',
+    );
+    await expect(row(page, 'airpods')).toHaveAttribute('data-state', 'warn');
+    await expect(row(page, 'airpods').locator('.selfcheck-detail')).toHaveText(
+      'Motion access off.',
+    );
+    await expect(row(page, 'airpods').locator('[data-check-fix]')).toHaveText(
+      'Turn it on in iPhone Settings > Privacy & Security > Motion & Fitness > Gym Clean.',
+    );
+    const calls = await page.evaluate(() => window.__wrist());
+    expect(calls.airpods).not.toContain('requestAccess');
+    expect(calls.airpods).not.toContain('start');
+    expect(calls.prompts).toBe(0);
+    expect(calls.watch).toEqual(['status']);
+    expect(await page.evaluate(() => window.__spoken)).toEqual([]);
+    await readable(page);
+    await shot(page, 'm14-selfcheck-attention', (n) => testInfo.outputPath(n));
+  });
 });
 
 /** The real app: Settings → Self-check row → the wired screen. Prompts and the clipboard mocked. */
@@ -322,7 +441,7 @@ async function openWired(page: Page): Promise<void> {
 async function wiredCommon(page: Page, offsite: string[], errors: string[]): Promise<string> {
   await expect(row(page, 'pose')).toHaveAttribute('data-state', 'ok');
   await expect(row(page, 'voice')).toContainText('1 English voice');
-  await expect(summary(page)).toHaveText('All 8 ready');
+  await expect(summary(page)).toHaveText('All 10 ready');
   await page.locator('[data-selfcheck-copy]').click();
   await expect(page.locator('[data-selfcheck-copied]')).toBeVisible();
   const copied = await page.evaluate(() => window.__copied);

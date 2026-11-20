@@ -178,6 +178,33 @@ describe('summaryScreen', () => {
     ]);
   });
 
+  it('bodyweight day without a previous one: the "Bodyweight day" note', () => {
+    const logs = [log('pu', 15, 0), log('pu', 12, 0, 1)];
+    const { el } = render({ dayName: 'Push A', logs, vsLastPct: null, last: null });
+    expect(el.oneByClass('sum-volume-note').textContent).toBe('Bodyweight day. Reps are the score.');
+  });
+
+  it('dumbbell day with work sets: volume shown, never the "Bodyweight day" note', () => {
+    const { el } = render({ vsLastPct: null, last: null });
+    expect(statValue(el, 'volume')).toBe('615');
+    expect(el.textContent).not.toContain('Bodyweight day');
+  });
+
+  it('dumbbell day with only warm-ups or skips: no "Bodyweight day" note', () => {
+    const warm: SetLog = { ...log('row', 10, 10), warmup: true };
+    for (const logs of [[warm], []]) {
+      const { el } = render({ logs, skipped: ['row', 'curl'], vsLastPct: null, last: null });
+      expect(el.textContent, JSON.stringify(logs)).not.toContain('Bodyweight day');
+      expect(attr(el, 'data-vs-last')).toHaveLength(0);
+    }
+  });
+
+  it('a warm-up with weight before 0 kg work sets is still a bodyweight day', () => {
+    const logs: SetLog[] = [{ ...log('pu', 5, 10), warmup: true }, log('pu', 15, 0, 1)];
+    const { el } = render({ dayName: 'Push A', logs, vsLastPct: null, last: null });
+    expect(el.oneByClass('sum-volume-note').textContent).toBe('Bodyweight day. Reps are the score.');
+  });
+
   it('bodyweight day with a previous one compares reps', () => {
     const logs = [log('pu', 15, 0), log('pu', 12, 0, 1)];
     const { el } = render({
