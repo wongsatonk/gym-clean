@@ -6043,6 +6043,9 @@ export function mountApp(root: HTMLElement): void {
     if (s.phase === 'summary' && prev.phase !== 'summary') onFinished(s);
     syncCamera(); // before render: the rest screen leaves the tip/Fix to the camera's rest panel
     render();
+    // Exercise ⇄ Rest: open the new screen at its top (rest countdown / exercise name in view).
+    // Instant, and only on the switch, so a scroll during the rest stays.
+    if (prev.phase !== s.phase && s.phase !== 'summary') window.scrollTo(0, 0);
     // Pause sheet: move focus into the dialog (the Pause button it came from is gone).
     if (s.paused && !prev.paused) root.querySelector<HTMLElement>('[data-pause="resume"]')?.focus();
     // Back from the sheet: focus the Pause button it came from (the sheet is gone).
