@@ -7,8 +7,9 @@
 // thread as a compact chat with the workout chips only; nothing to type during a set; a red flag mid-workout is the one line that is spoken.
 // Replies on the tab are shown, never spoken. No request leaves the dev server (route-asserted).
 // M13c task 18: a question the phone's coach can't answer → the "Claude could help with this"
-// card (both lists, "Your key isn't set up yet."); Tell me when it's ready stores settings coach
-// claudeWanted 'yes', Not now stores nothing but the date; once a day; never after "no"; no request
+// card (both lists, "Your key isn't set up yet."); Set up Claude coach (slice 3 task 15b; until
+// main wires `onClaudeSetUp` in task 19 it still reaches the old handler that stores coach
+// claudeWanted 'yes'), Not now stores nothing but the date; once a day; never after "no"; no request
 // to any host but the page's (the card sends nothing: no Claude client exists in 1.16.0).
 import { expect, test, type Page } from './fixtures';
 import {
@@ -328,7 +329,7 @@ async function expectBothLists(page: Page) {
   ).toEqual(lists.never);
 }
 
-test("Claude card: an off-topic question → the card with both lists → Tell me when it's ready stores 'yes'; once a day; nothing sent", async ({
+test('Claude card: an off-topic question → the card with both lists → Set up Claude coach; once a day; nothing sent', async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -352,9 +353,9 @@ test("Claude card: an off-topic question → the card with both lists → Tell m
   await expectBothLists(page);
   // Exactly two answers, the same size, both ≥ 56px.
   await expect(card.getByRole('button')).toHaveCount(2);
-  const wanted = card.locator('[data-claude-offer-wanted]');
+  const wanted = card.locator('[data-claude-offer-setup]');
   const notNow = card.locator('[data-claude-offer-dismiss]');
-  await expect(wanted).toHaveText("Tell me when it's ready");
+  await expect(wanted).toHaveText('Set up Claude coach');
   await expect(notNow).toHaveText('Not now');
   await expectTapTargets(page, '[data-claude-offer]');
   // M13d task 40f: two secondary round buttons, side by side, the same size (equal weight).
@@ -371,6 +372,9 @@ test("Claude card: an off-topic question → the card with both lists → Tell m
   await noHorizontalOverflow(page);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('m13c-e2e-claude-card.png') });
+  // M12 slice 3 task 15b: the two answers, Set up Claude coach and Not now.
+  await wanted.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('m12s3-claude-card-setup.png') });
   // Shown today: saved so it shows once a day.
   await expect.poll(() => getSetting(page, 'claudeOffer')).toEqual({ lastShownDate: '2026-11-18' });
 

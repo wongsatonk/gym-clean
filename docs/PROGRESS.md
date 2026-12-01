@@ -600,7 +600,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Source badge "Claude" (text, not colour alone); the Claude notes as the existing muted system line; an **Ask Claude instead** button (≥ 56px, round button + word) under an Apple / quick-replies answer to free text when props say Claude is available (never under a red flag, never in the Pause sheet / mid-workout); "Thinking…" unchanged (no streaming).
   - Done when: render tests + 390×844 screenshots (a Claude reply with badge, a fallback note, Ask Claude instead).
   - Deps: 3.
-- [ ] 15b. [ui-engineer] The explain card's set-up button.
+- [x] 15b. [ui-engineer] (done 2026-12-01) The explain card's set-up button.
   - Files: src/ui/coach/claudeOfferCard.ts(+test), src/ui/coach/chat.ts(+test) (after 15: same file).
   - The card's primary button becomes **Set up Claude coach** (`CLAUDE_OFFER.setUp`, task 4b) → callback `onClaudeSetUp` (main opens `settings/claude`); `onClaudeWanted` goes; Not now unchanged; hooks `[data-claude-offer-setup]` (replaces `-wanted`); the card's import-graph test (no network) stays.
   - Done when: render tests + a 390×844 screenshot of the card.

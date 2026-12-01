@@ -38,8 +38,8 @@
 // Task 17: `card.kind === 'checkIn'` draws the weekly check-in card (checkInCard.ts) with
 // `checkInQuestions` / `checkIns` from props and `onCheckInDone` / `onCheckInSkip`.
 // M13c task 6d: one optional slot under a coach reply, the Claude explain card
-// (claudeOfferCard.ts): prop `claudeOffer: { messageId }`, callbacks `onClaudeWanted` /
-// `onClaudeDismiss`. Tab only, never beside a red flag, never on a message with its own card.
+// (claudeOfferCard.ts): prop `claudeOffer: { messageId }`, callbacks `onClaudeSetUp` (M12 slice 3
+// task 15b: main opens Settings → Claude coach) / `onClaudeDismiss`. Tab only, never beside a red flag, never on a message with its own card.
 // M13c task 12b: `revealMessage(root, id)` (root = what `chat()` or `coachTabScreen()` returned)
 // scrolls the thread to a message (search → Coach) and outlines it for `REVEAL_MS`
 // (`[data-chat-reveal]`: the outline fades; under reduced motion it is static, then removed).
@@ -193,7 +193,7 @@ export type ChatProps = {
   checkIns?: Readonly<Record<string, CheckIn>> | undefined;
   /**
    * M13c: the Claude explain card under this coach message (main decides with core
-   * `claudeOfferFor`). Drawn only in the tab, with both `onClaudeWanted` and `onClaudeDismiss`,
+   * `claudeOfferFor`). Drawn only in the tab, with both `onClaudeSetUp` and `onClaudeDismiss`,
    * on a coach message without a card, and not while a red flag is the newest message.
    */
   claudeOffer?: { messageId: number } | undefined;
@@ -245,7 +245,12 @@ export type ChatActions = {
   onCheckInSkip?: ((messageId: number) => void) | undefined;
   /** M12 slice 2: the text box got focus (a question is likely coming: main prewarms). */
   onInputFocus?: (() => void) | undefined;
-  /** M13c: the Claude card's "Tell me when it's ready" (main: `coach.claudeWanted = 'yes'`). */
+  /** M12 slice 3 task 15b: the Claude card's "Set up Claude coach" (main opens `settings/claude`). */
+  onClaudeSetUp?: (() => void) | undefined;
+  /**
+   * @deprecated 1.16.0's "Tell me when it's ready". Kept only so app.ts compiles until task 19
+   * wires `onClaudeSetUp`; used when `onClaudeSetUp` is missing. Main deletes it in task 19.
+   */
   onClaudeWanted?: (() => void) | undefined;
   /** M13c: the Claude card's "Not now" (main: saves the shown date, drops `claudeOffer`). */
   onClaudeDismiss?: (() => void) | undefined;
@@ -683,10 +688,10 @@ export function chat(p: ChatProps, a: ChatActions): HTMLElement {
   const waiting = awaitingAnswer(p.messages);
   const quiet = red || waiting;
   const undoable = p.undoable ? new Set(p.undoable) : null;
-  const onClaudeWanted = a.onClaudeWanted;
+  const onClaudeSetUp = a.onClaudeSetUp ?? a.onClaudeWanted;
   const onClaudeDismiss = a.onClaudeDismiss;
   const claudeFor =
-    !sheet && !red && p.claudeOffer && onClaudeWanted && onClaudeDismiss
+    !sheet && !red && p.claudeOffer && onClaudeSetUp && onClaudeDismiss
       ? p.claudeOffer.messageId
       : undefined;
   const onAskClaude = a.onAskClaude;
@@ -888,7 +893,7 @@ export function chat(p: ChatProps, a: ChatActions): HTMLElement {
     if (m.note) item.append(noteLine(m.note));
     if (claudeFor !== undefined && m.id === claudeFor && m.role === 'coach' && !card) {
       const offer = buildClaudeOfferCard({
-        onWanted: () => onClaudeWanted?.(),
+        onSetUp: () => onClaudeSetUp?.(),
         onDismiss: () => onClaudeDismiss?.(),
       });
       item.append(h('div', { class: 'cs-card-item chat-card chat-claude' }, offer.el));
