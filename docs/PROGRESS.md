@@ -619,7 +619,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Files: package.json (`version` **1.18.0**; `scripts/sync-ios-version.mjs` updates `MARKETING_VERSION`), src/csp.test.ts (new; reads `index.html`: `connect-src` must not contain `anthropic`).
   - Done when: `npm run check` passes; `npm run build` contains the version.
   - Deps: none.
-- [ ] 19. [main] Wiring.
+- [x] 19. [main] Wiring. (done 2026-12-01: 1290cdd, 67f3dfb, 8d72538; simulator no-key check passed in task 21)
   - Files: src/ui/app.ts, src/main.ts.
   - Native build only: register `claudeBrain(createGymClaude())` with the router and the order getter from settings; usage store; `isOnline` from `navigator.onLine` + online/offline events; route `settings/claude` (replaces task 3's stub); Settings callbacks (save/test/remove key through the bridge, never storing the key in JS state beyond the paste handler; on, off, model, cap, order); Ask Claude instead; the explain card: pass `claude` state to `claudeOfferFor` (4b) and wire `onClaudeSetUp` (15b); Self-check row + search item (14b); the eval brain picker; What's New page + topic. Dev log: brain id, latency, status class, tokens in/out, cache read/write; **never text, never the key**. PWA: no Claude brain, no Claude screen beyond the one line, no card, no request.
   - Done when: `npm run check`; manual 390×844 run in the PWA shows no change and no request; a simulator run with the real plugin and **no key** shows the noKey note once and answers on the phone (no request is made without a key).
@@ -1524,7 +1524,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Files: package.json (`version`), via `scripts/sync-ios-version.mjs` for iOS + watch targets.
   - Done when: `npm run build` shows 1.19.0; the sync script reports 1.19.0.
   - Deps: 8.
-- [ ] 19. [main] Wiring.
+- [x] 19. [main] Wiring. (done 2026-12-01: 1290cdd, 67f3dfb, 8d72538; simulator no-key check passed in task 21)
   - Files: src/ui/app.ts, src/main.ts.
   - Arm switch → `recorder.arm` on the pose stream; rep events → `repWindow` → last-rep / best-form candidates; SET_DONE + bests → `decideSet`; effort Hard on Rest → re-decide; "Save last rep" → manual; kept → `exportClip` during rest → store (Dexie or native backend) → Summary count; next set / Finish / hidden → drop candidates + cancel export; `purgeExpired` on launch and on opening Clips; routes `clips`, `clip`, `settings/clips`; share via the M13 share helper with the MP4 file.
   - Done when: `npm run check`; manual 390×844 run with the fake camera: arm → reps → a clip appears on Clips and plays; disarmed run creates nothing.
