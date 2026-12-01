@@ -97,7 +97,7 @@ async function setup(page: Page): Promise<void> {
         onDailyCap: (n: number) => log(`cap:${n}`),
         onOrder: (o: string) => log(`order:${o}`),
       });
-      document.body.replaceChildren(view.el);
+      if (view) document.body.replaceChildren(view.el);
       window.scrollTo(0, 0);
     };
   });
