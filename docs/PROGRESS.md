@@ -610,7 +610,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - About: `PRIVACY_EXCEPTION_HEAD` "The one exception" → two exceptions, both off until you turn them on: the barcode lookup (as now) and "Claude coach (Settings > Coach) uses your own Anthropic key. When on, it sends your chat messages, your plan and workout numbers and today's food totals to Anthropic to answer. Never Health data, body numbers, photos, check-ins, notes, heart rate, head movement or video." (groups from `CLAUDE_SENDS` / `CLAUDE_NEVER_SENDS`), plus what Anthropic's docs say about retention (task 1 (d)) if it fits one line. Landing page: the same two lines, static text (its own CSP untouched).
   - Done when: about.test asserts both exceptions and that the Claude line names every `CLAUDE_NEVER_SENDS` group; a test reads `public/welcome/index.html` and finds the same Claude line; landing page screenshot; `checkCopy` passes.
   - Deps: none (the lists exist); task 1 (d) only for the retention words.
-- [ ] 17. [ui-engineer] Eval screen: brain picker.
+- [x] 17. [ui-engineer] (done 2026-12-01) Eval screen: brain picker.
   - Files: src/ui/screens/brainEval.ts(+test).
   - Owner mode only: Apple / Claude choice; Claude shows the cost estimate and needs a confirm tap before running; report shows tokens + estimated cost for Claude.
   - Done when: render tests + a 390×844 screenshot of the confirm.

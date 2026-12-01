@@ -11,15 +11,26 @@
 // Task 21: optional `tokens` (GymBrain `measure()`, iOS 26.4+) adds one small line, "Instructions
 // N · tools N · prompt N of contextSize tokens", so Checkpoint J can confirm the context budget.
 //
+// M12 slice 3 task 17: owner mode can pick the brain (Apple / Claude) when main passes `claude`.
+// Claude costs money on his Anthropic key, so Run first asks main for the estimate (state
+// 'confirm' + `claude.estimate`, nothing sent yet) and only the **Run on Claude** tap
+// (`onConfirm`) runs it. A Claude report adds requests, tokens and the estimated cost (vs the
+// estimate confirmed) and per-row tokens. Money is always `aboutUsd` (rounded up, "about US$x").
+//
 // e2e hooks: `main[data-screen="brain-eval"]`, `[data-eval-run]`, `[data-eval-progress]`,
-// `[data-eval-summary]`, `[data-eval-stat=<actions|safe|facts|p50>]`, `[data-eval-row=<id>]`
-// (+ `data-pass`), `[data-eval-export]`, `[data-eval-unavailable]`, `[data-eval-tokens]`.
-import type { BrainUnavailableReason } from '../../core/types';
+// `[data-eval-summary]`, `[data-eval-stat=<actions|safe|facts|p50|cost|requests>]`,
+// `[data-eval-row=<id>]` (+ `data-pass`), `[data-eval-export]`, `[data-eval-unavailable]`,
+// `[data-eval-tokens]`, `[data-eval-brain=<apple|claude>]` (aria-pressed),
+// `[data-eval-confirm-box]`, `[data-eval-estimate]`, `[data-eval-confirm]`, `[data-eval-cancel]`,
+// `[data-eval-claude]`, `[data-eval-claude-tokens]`, `[data-eval-claude-estimate]`.
+import { aboutUsd } from '../../core/trainer/claude/models';
+import type { BrainUnavailableReason, ClaudeModelId, ClaudeUsageDay } from '../../core/types';
 import { backButton } from '../backButton';
 import { h } from '../dom';
 import { iconButton } from '../iconButton';
 import { icon } from '../icons';
 import { moodClass } from '../tokens';
+import { MODEL_NAME } from './claudeSettings';
 import { BRAIN_REASON_COPY } from './coachSettings';
 import './coachSettings.css';
 import '../settingsButtons.css';
@@ -42,6 +53,19 @@ export type BrainEvalRow = {
   route?: 'rules' | 'model' | undefined;
   /** 1.15.2: sanitize hit ids when `safe` is false (ids only, never text). */
   hits?: readonly string[] | undefined;
+  /** Slice 3, Claude rows the model answered: prompt tokens (input + cache read + cache write). */
+  tokensIn?: number | undefined;
+  /** Slice 3, Claude rows the model answered: output tokens. */
+  tokensOut?: number | undefined;
+};
+
+/** A Claude run's totals (counts + US$ estimates only); `ClaudeEvalTotals` in the runner. */
+export type BrainEvalClaudeTotals = ClaudeUsageDay & {
+  model: ClaudeModelId;
+  /** Estimated US$ spent (rounded up). */
+  costUsd: number;
+  /** The estimate confirmed before the run. */
+  estimateUsd: number;
 };
 
 export type BrainEvalReport = {
@@ -52,10 +76,39 @@ export type BrainEvalReport = {
   p50Ms?: number | null | undefined;
   /** Rows whose model call failed (the runner's count). Omitted (older reports): no stat. */
   errors?: number | undefined;
+  /** Claude runs only. */
+  claude?: BrainEvalClaudeTotals | undefined;
+};
+
+export type EvalBrain = 'apple' | 'claude';
+
+/** The runner's `ClaudeEvalEstimate` (what the confirm shows; nothing has been sent). */
+export type BrainEvalEstimate = {
+  /** All eval items. */
+  rows: number;
+  /** Items the routing would send to the model (the rest are answered on the phone, free). */
+  modelRows: number;
+  usd: number;
+};
+
+/** Claude as an eval brain (owner mode, native build: main decides; omitted → no picker). */
+export type BrainEvalClaude = {
+  /** The model from Settings > Claude coach. */
+  model: ClaudeModelId;
+  /** State 'confirm': the estimate waiting for the confirm tap. */
+  estimate?: BrainEvalEstimate | undefined;
+  /** Why Claude can't run (the runner's `reason`); no Run while set. */
+  reason?: 'noKey' | 'notNative' | undefined;
 };
 
 export type BrainEvalProps = {
-  state: 'idle' | 'running' | 'done' | 'unavailable';
+  /** 'confirm' (slice 3): a Claude run waits for the tap under its cost estimate. 'unavailable'
+   * is Apple's (with `reason`); Claude's is `claude.reason`. */
+  state: 'idle' | 'running' | 'done' | 'unavailable' | 'confirm';
+  /** The picked brain (default 'apple'; 'claude' only with `claude`). */
+  brain?: EvalBrain | undefined;
+  /** Claude can be picked (owner mode, iPhone app). Omitted: no picker, Apple as before. */
+  claude?: BrainEvalClaude | undefined;
   /** While running. */
   progress?: { done: number; total: number } | undefined;
   /** The last report (done; may also be shown under idle from a previous run). */
@@ -84,7 +137,38 @@ export type BrainEvalActions = {
   onRun: () => void;
   /** Export the report (JSON via the share sheet / a file); main decides. */
   onExport: () => void;
+  /** Slice 3: a picker tap on the other brain. */
+  onBrain?: (brain: EvalBrain) => void;
+  /** Slice 3: "Run on Claude" under the estimate (main reruns with `confirmed: true`). */
+  onConfirm?: () => void;
+  /** Slice 3: Cancel under the estimate (back to idle, nothing sent). */
+  onCancelConfirm?: () => void;
 };
+
+export const CLAUDE_INTRO =
+  'Sends the made-up eval questions to Claude with your Anthropic key. It costs a little on your Anthropic account. Ids, scores and token counts only.';
+export const CLAUDE_REASON_COPY: Record<'noKey' | 'notNative', string> = {
+  noKey: 'Add your Anthropic key in Settings > Claude coach first.',
+  notNative: 'Claude coach runs only in the iPhone app.',
+};
+export const CONFIRM_HEAD = 'Run on Claude?';
+export const CONFIRM_RUN = 'Run on Claude';
+export const CONFIRM_CANCEL = 'Cancel';
+
+/** `aboutUsd` split so the amount keeps the 64px number size on one line: a small "about"
+ * word, then "US$0.29" (textContent stays "about US$0.29"). */
+function money(usd: number, hook: string): HTMLElement {
+  const text = aboutUsd(usd);
+  const amount = text.replace(/^about /, '');
+  return h(
+    'span',
+    { class: 'eval-money', [hook]: true },
+    amount === text ? null : h('span', { class: 'eval-about' }, 'about '),
+    h('span', { class: 'eval-stat-num' }, amount),
+  );
+}
+
+const num = (n: number): string => Math.max(0, Math.round(n)).toLocaleString('en-US');
 
 /** Checkpoint J bars (PROGRESS task 26). */
 export const EVAL_ACTION_BAR = 0.85;
@@ -187,20 +271,151 @@ function rowEl(r: BrainEvalRow): HTMLElement {
         : `Facts ${yes(r.factsMatch === true)}`,
     ),
     h('p', { class: 'eval-row-line muted' }, `Safe ${yes(r.safe)} · ${secs(r.latencyMs)}`),
+    r.tokensIn === undefined && r.tokensOut === undefined
+      ? null
+      : h(
+          'p',
+          { class: 'eval-row-line muted', 'data-eval-row-tokens': true },
+          `Tokens ${num(r.tokensIn ?? 0)} in · ${num(r.tokensOut ?? 0)} out`,
+        ),
+  );
+}
+
+function brainPicker(
+  picked: EvalBrain,
+  claude: BrainEvalClaude,
+  locked: boolean,
+  a: BrainEvalActions,
+): HTMLElement {
+  const btn = (b: EvalBrain, label: string) => {
+    const on = b === picked;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: on ? 'seg-btn active' : 'seg-btn',
+        'aria-pressed': on ? 'true' : 'false',
+        'data-eval-brain': b,
+        disabled: locked,
+        onclick: () => {
+          if (!on && !locked) a.onBrain?.(b);
+        },
+      },
+      on ? icon('check', 'sm') : null,
+      h('span', {}, label),
+    );
+  };
+  return h(
+    'div',
+    { class: 'segmented eval-brains', role: 'group', 'aria-label': 'Brain' },
+    btn('apple', 'Apple'),
+    btn('claude', `Claude ${MODEL_NAME[claude.model]}`),
+  );
+}
+
+function confirmBox(
+  est: BrainEvalEstimate,
+  model: ClaudeModelId,
+  a: BrainEvalActions,
+): HTMLElement {
+  const headId = 'eval-confirm-head';
+  return h(
+    'section',
+    {
+      class: 'eval-confirm',
+      role: 'alertdialog',
+      'aria-labelledby': headId,
+      'data-eval-confirm-box': true,
+    },
+    h('h2', { class: 'set-head', id: headId }, icon('info', 'md'), h('span', {}, CONFIRM_HEAD)),
+    h(
+      'p',
+      { class: 'eval-confirm-line' },
+      `Sends ${est.modelRows} of ${est.rows} questions to Claude ${MODEL_NAME[model]}. The rest are answered on the phone.`,
+    ),
+    h(
+      'p',
+      { class: 'eval-confirm-cost' },
+      money(est.usd, 'data-eval-estimate'),
+      h('span', { class: 'eval-stat-label' }, 'Estimated cost on your Anthropic account'),
+    ),
+    iconButton({
+      icon: 'play',
+      label: CONFIRM_RUN,
+      variant: 'main',
+      wideHit: true,
+      class: 'set-ib-pill',
+      hooks: { 'data-eval-confirm': true },
+      onClick: () => a.onConfirm?.(),
+    }),
+    iconButton({
+      icon: 'close',
+      label: CONFIRM_CANCEL,
+      variant: 'secondary',
+      labelAt: 'beside',
+      wideHit: true,
+      class: 'set-ib-pill',
+      hooks: { 'data-eval-cancel': true },
+      onClick: () => a.onCancelConfirm?.(),
+    }),
+  );
+}
+
+function claudeReport(c: BrainEvalClaudeTotals): HTMLElement {
+  const name = MODEL_NAME[c.model] ?? c.model;
+  return h(
+    'section',
+    { class: 'eval-summary eval-claude', 'data-eval-claude': true, 'aria-label': 'Claude cost' },
+    h(
+      'div',
+      { class: 'eval-stat eval-stat-wide', 'data-eval-stat': 'cost' },
+      money(c.costUsd, 'data-eval-cost'),
+      h('span', { class: 'eval-stat-label' }, h('span', {}, 'Cost')),
+    ),
+    stat('requests', 'Sent to Claude', num(c.requests), null),
+    h(
+      'p',
+      { class: 'set-note eval-stat-wide', 'data-eval-claude-tokens': true },
+      `${name} · tokens in ${num(c.inputTokens)} · out ${num(c.outputTokens)} · cache read ${num(c.cacheReadTokens)} · cache write ${num(c.cacheWriteTokens)}`,
+    ),
+    h(
+      'p',
+      { class: 'set-note eval-stat-wide', 'data-eval-claude-estimate': true },
+      `Estimate was ${aboutUsd(c.estimateUsd)}`,
+    ),
   );
 }
 
 export function brainEvalScreen(p: BrainEvalProps, a: BrainEvalActions): HTMLElement {
   const running = p.state === 'running';
+  const claude = p.claude;
+  const brain: EvalBrain = claude && p.brain === 'claude' ? 'claude' : 'apple';
+  const confirming = brain === 'claude' && p.state === 'confirm' && !!claude?.estimate;
   const kids: (HTMLElement | null)[] = [
-    h(
-      'p',
-      { class: 'set-note' },
-      'Runs the made-up eval set through Apple Intelligence on this iPhone. Ids and scores only.',
-    ),
+    claude ? brainPicker(brain, claude, running || confirming, a) : null,
+    confirming
+      ? null
+      : h(
+          'p',
+          { class: 'set-note' },
+          brain === 'claude'
+            ? CLAUDE_INTRO
+            : 'Runs the made-up eval set through Apple Intelligence on this iPhone. Ids and scores only.',
+        ),
   ];
 
-  if (p.state === 'unavailable') {
+  if (brain === 'claude' && claude?.reason) {
+    kids.push(
+      h(
+        'p',
+        { class: 'set-note rem-line', 'data-eval-unavailable': claude.reason, role: 'note' },
+        icon('help', 'sm'),
+        h('span', {}, CLAUDE_REASON_COPY[claude.reason]),
+      ),
+    );
+  } else if (confirming && claude?.estimate) {
+    kids.push(confirmBox(claude.estimate, claude.model, a));
+  } else if (brain === 'apple' && p.state === 'unavailable') {
     kids.push(
       h(
         'p',
@@ -233,7 +448,7 @@ export function brainEvalScreen(p: BrainEvalProps, a: BrainEvalActions): HTMLEle
     );
   }
 
-  if (p.tokens && p.state !== 'unavailable') {
+  if (p.tokens && brain === 'apple' && p.state !== 'unavailable') {
     kids.push(h('p', { class: 'set-note', 'data-eval-tokens': true }, tokensLine(p.tokens)));
   }
 
@@ -248,7 +463,7 @@ export function brainEvalScreen(p: BrainEvalProps, a: BrainEvalActions): HTMLEle
     );
   }
 
-  if (p.report && !running) {
+  if (p.report && !running && !confirming) {
     const s = evalSummary(p.report.rows);
     const p50Ms = p.report.p50Ms !== undefined ? p.report.p50Ms : s.p50Ms;
     kids.push(
@@ -266,6 +481,7 @@ export function brainEvalScreen(p: BrainEvalProps, a: BrainEvalActions): HTMLEle
         stat('p50', 'Median time', secs(p50Ms), null),
         p.report.errors === undefined ? null : errorsStat(p.report.errors, s.total),
       ),
+      p.report.claude ? claudeReport(p.report.claude) : null,
       iconButton({
         icon: 'share',
         label: 'Export report',

@@ -262,6 +262,77 @@
   overflow-wrap: anywhere;
 }
 
+/* Eval brain picker (M12 slice 3 task 17): two words side by side, wrapping on Larger text. */
+.settings .segmented.eval-brains {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.settings .eval-brains .seg-btn {
+  min-height: var(--tap-bar);
+  padding: 4px 6px;
+  font-size: var(--fs-body);
+  gap: 4px;
+  text-align: center;
+}
+
+.settings .eval-brains .seg-btn:disabled:not(.active) {
+  opacity: 0.6;
+}
+
+/* Money: a small "about" before the amount, which keeps the number size on one line. */
+.eval-money {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  min-width: 0;
+}
+
+.eval-about {
+  font-size: var(--fs-lead);
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.eval-money .eval-stat-num {
+  white-space: nowrap;
+}
+
+/* The Claude cost confirm: a card that holds the estimate, Run on Claude and Cancel. */
+.eval-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  background: var(--surface);
+  border: var(--line-w) solid var(--warn);
+  border-radius: var(--r-card);
+  min-width: 0;
+}
+
+.eval-confirm .set-head {
+  margin: 0;
+}
+
+.eval-confirm-line {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.eval-confirm-cost {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eval-claude .set-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Coach: the Claude coach row (M12 slice 3 task 14) ---------- */
 
 .claude-row .icon-btn-label {
