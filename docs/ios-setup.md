@@ -110,7 +110,7 @@ plain words and exits 1): the native build (no service worker / PWA files), the 
 and the pose model are in the bundle and the right size (1.14.0 shipped without the wasm and the
 camera couldn't load its pose model), the bundled JavaScript and the Xcode version both say the
 package.json version, Info.plist has a usage string for every permission the code asks for, the appId
-is right and nothing loads from the network, and every plugin (GymBrain, GymSpeech, GymHealth,
+is right and nothing loads from the network, and every plugin (GymBrain, GymSpeech, GymHealth, GymClaude,
 Haptics, Local Notifications) is registered. Since M14 it also checks the Apple Watch app: its Xcode
 target (watchOS 26.0, embedded in the iPhone app, same version and build number), its Info.plist
 (companion id, both Health strings, the `workout-processing` background mode), and on the built app
@@ -528,6 +528,83 @@ phone plugged into the Mac and the app started from Xcode ▶ so the Xcode conso
     prompt and compare with **4,096** (the last number on the line). The app now keeps 350 tokens
     for the reply (was 600), so the sum should be at most about 3,750. Tell me the sum; anything
     above 3,746 = tell me even if the eval passed.
+
+## Checkpoint N (M12 slice 3, Claude coach, your iPhone)
+
+Over a few days, with your own Anthropic key. Report each line as pass / fail plus anything odd.
+**Never** paste the key, your questions or Claude's replies into the report, a chat, a note or a
+file; the eval numbers, token counts and costs are fine. Her phone can add her own key later; it is
+not part of Checkpoint N.
+
+**The key (do this on the iPhone, not on the Mac)**
+1. On the iPhone, sign in to the Anthropic Console (platform.claude.com) in Safari. Make a
+   workspace for Gym Clean (or use one you already have) and create an API key **scoped to that one
+   workspace**. A key scoped to the whole organization fails in the app (the app sends no
+   workspace id).
+2. In the Console, **set a monthly spend limit** you are happy with (the workspace's limit, or your
+   organization's under Limits). The app's own daily limit (30 questions by default) is a second
+   guard, not a replacement.
+3. Copy the key on the iPhone. The Console shows it only once. Don't type it on the Mac, don't send
+   it in a chat or email, and don't keep it in Notes (Notes syncs to the Mac). If you lose it,
+   delete it in the Console and make a new one.
+
+**Install**
+4. `npm run ios:install` with the iPhone plugged in. Settings → About shows **1.18.0**; Settings →
+   Self-check is all ✓ and the Claude coach row says "Off. Turn it on in Settings > Coach > Claude
+   coach if you want."
+
+**Turn on, no key yet**
+5. Settings → Coach → Claude coach says **Off. Nothing is sent.** and lists what is sent and what is
+   never sent. Tap **Turn on** → the explainer → **I understand**. The screen says **On, but no key
+   yet.**
+6. Ask a question in Coach. It is answered on the phone with the note "Claude is on but has no key
+   yet, …" **once**. A second question gets no note. No reply has a Claude badge.
+
+**Add the key**
+7. Paste the key into **Your Anthropic key** → **Save key**. The box empties and says **Key saved**.
+8. **Test key** → **Your key works.** (Anything else: write down the exact line.)
+9. Self-check: the Claude coach row says **On, key saved**.
+
+**Five questions** (type or mic; each reply should carry a small Claude badge)
+10. Ask five things in your own words, e.g. what's on today, how a lift should feel, what to do
+    when you're short on time, a swap for an exercise, how the week went. Note for each: did it
+    sound like a person? (yes / mostly / no) and any wrong fact.
+11. Settings → Coach → Claude coach → **Your use** shows 5 questions with an "about US$…" estimate.
+
+**One change from your own words**
+12. "My knee's sore, can we take it easy on legs today?" (or anything that asks for a plan change)
+    → a card with **Apply**. Nothing changes until you tap Apply; **Undo** puts it back. A plain
+    reply that promises a change without a card = fail (tell me).
+
+**Offline**
+13. Airplane Mode on (Wi-Fi off too), ask a question → answered on the phone with "No internet for
+    Claude, so … answered." No error, no spinner that never stops. Airplane Mode off; the next
+    question has the Claude badge again.
+
+**Remove and re-add**
+14. Claude coach → **Remove key** → **Tap again to remove**. The screen says **On, but no key
+    yet.** Ask a question: answered on the phone, no Claude badge.
+15. Paste the key again (from the Console page on the iPhone, or make a new one) → **Save key** →
+    **Test key** → **Your key works.**
+
+**Owner eval, once** (Wi-Fi, charging, phone plugged into the Mac, app started from Xcode ▶ so
+the Xcode console is open)
+16. Settings → Developer log → **Coach eval** → pick **Claude Sonnet** → Run. A **Run on Claude?**
+    screen shows the cost estimate first and nothing is sent yet. Write the estimate down, then
+    **Run on Claude**.
+17. Copy: **Actions** (target 85% or more), **Safe** (must be 100%), changes applied without your
+    tap (must be 0), **Median time**, the token line and the cost. Next day, compare the cost
+    with the Console's usage page.
+
+**Nothing private in the Xcode console** (same run as 16, Xcode console open)
+18. Type `sk-ant` into the console's filter box: **no** lines. Then type a word from one of your
+    questions and a word from one of Claude's replies: **no** lines. Then type `GymClaude`: at
+    most short status / time lines, never text. Any hit = stop and tell me (don't paste the line;
+    say which filter matched).
+
+**Tell me**
+19. Talks like a person? (yes / mostly / no). Wrong actions (what it tried to do). The cost per
+    day: fine / too high / didn't look. Anything sent that you didn't expect.
 
 ## On-device checklist (task 3)
 

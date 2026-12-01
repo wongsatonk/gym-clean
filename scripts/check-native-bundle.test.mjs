@@ -156,6 +156,7 @@ function makeRoot() {
     'ios/App/App/Plugins/GymBrain/Brain.swift',
     '// CMHeadphoneMotionManager only in a comment\n',
   );
+  put(root, 'ios/App/App/Plugins/GymClaude/GymClaudePlugin.swift', 'import Capacitor\n');
   put(
     root,
     'ios/App/App/AppViewController.swift',
@@ -165,6 +166,7 @@ function makeRoot() {
       '    bridge?.registerPluginInstance(GymHealthPlugin())',
       '    bridge?.registerPluginInstance(GymSpeechPlugin())',
       '    bridge?.registerPluginInstance(GymBrainPlugin())',
+      '    bridge?.registerPluginInstance(GymClaudePlugin())',
       '  }',
       '}',
     ].join('\n'),
@@ -351,6 +353,19 @@ describe('checkNativeBundle on a cap-synced checkout', () => {
     assert.doesNotMatch(p, /GymHealthPlugin/);
   });
 
+  it('requires GymClaude (M12 slice 3): folder present and registered', () => {
+    const root = makeRoot();
+    rmSync(join(root, 'ios/App/App/Plugins/GymClaude'), { recursive: true });
+    put(
+      root,
+      'ios/App/App/AppViewController.swift',
+      'bridge?.registerPluginInstance(GymHealthPlugin())\nbridge?.registerPluginInstance(GymSpeechPlugin())\nbridge?.registerPluginInstance(GymBrainPlugin())\n',
+    );
+    const p = problems(root).join('\n');
+    assert.match(p, /Plugins\/GymClaude is missing/);
+    assert.match(p, /does not register GymClaudePlugin\(\)/);
+  });
+
   it('fails when the storyboard does not use AppViewController', () => {
     const root = makeRoot();
     put(
@@ -397,6 +412,7 @@ describe('checkNativeBundle --app (a built App.app)', () => {
     'GymBrainPlugin',
     'GymSpeechPlugin',
     'GymHealthPlugin',
+    'GymClaudePlugin',
     'HapticsPlugin',
     'LocalNotificationsPlugin',
   ];
@@ -416,8 +432,8 @@ describe('checkNativeBundle --app (a built App.app)', () => {
         ...USAGE,
       }),
     );
-    put(app, 'App', binary(ALL.slice(0, 3)));
-    put(app, 'App.debug.dylib', binary(ALL.slice(3)));
+    put(app, 'App', binary(ALL.slice(0, 4)));
+    put(app, 'App.debug.dylib', binary(ALL.slice(4)));
     putWatchApp(app);
     return app;
   }
@@ -472,6 +488,13 @@ describe('checkNativeBundle --app (a built App.app)', () => {
     const app = makeApp(root);
     put(app, 'App.debug.dylib', binary(['HapticsPlugin']));
     assert.match(problems(root, app).join('\n'), /does not contain LocalNotificationsPlugin/);
+  });
+
+  it('fails when the built app does not register GymClaude', () => {
+    const root = makeRoot();
+    const app = makeApp(root);
+    put(app, 'App', binary(ALL.slice(0, 3)));
+    assert.match(problems(root, app).join('\n'), /does not contain GymClaudePlugin/);
   });
 
   it('fails on a web build inside the app', () => {

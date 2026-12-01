@@ -43,7 +43,7 @@ export const WASM_FILES = [
 ];
 export const MODEL = 'models/pose_landmarker_lite.task';
 /** Local plugins that must exist and be registered (more are picked up from Plugins/). */
-export const REQUIRED_LOCAL_PLUGINS = ['GymBrain', 'GymSpeech', 'GymHealth'];
+export const REQUIRED_LOCAL_PLUGINS = ['GymBrain', 'GymSpeech', 'GymHealth', 'GymClaude'];
 /** The Apple Watch app (M14 task 14): one target embedded in the iPhone app, never standalone. */
 export const WATCH = {
   dir: 'ios/App/GymWatch Watch App',
