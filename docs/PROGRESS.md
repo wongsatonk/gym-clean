@@ -615,7 +615,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Owner mode only: Apple / Claude choice; Claude shows the cost estimate and needs a confirm tap before running; report shows tokens + estimated cost for Claude.
   - Done when: render tests + a 390×844 screenshot of the confirm.
   - Deps: 13.
-- [ ] 18. [main] Version + CSP guard.
+- [x] 18. [main] Version + CSP guard. (done 2026-12-01: 1.18.0 build 535)
   - Files: package.json (`version` **1.18.0**; `scripts/sync-ios-version.mjs` updates `MARKETING_VERSION`), src/csp.test.ts (new; reads `index.html`: `connect-src` must not contain `anthropic`).
   - Done when: `npm run check` passes; `npm run build` contains the version.
   - Deps: none.
