@@ -1687,23 +1687,36 @@ ever goes out before that explanation and his yes. He will add his key "soon".
 - **The request:** built in TypeScript (pure, tested), sent **from Swift** to one fixed URL,
   `https://api.anthropic.com/v1/messages`, with the key added as a header in Swift. The web view's CSP is
   unchanged (`api.anthropic.com` is not added; a test checks). No streaming; one request per question;
-  timeout 15 s; `max_tokens` 500.
+  timeout 15 s (provisional; re-set from the Checkpoint N p50). **API facts re-checked 2026-12-01**
+  (docs/ios-setup.md "Slice 3 API notes"; Decision "M12 slice 3 answers"): `anthropic-version: 2026-10-21`;
+  `max_tokens` 2048 (was 500: adaptive thinking is on by default on these models and needs room);
+  `output_config: {effort: "low"}`; `tool_choice` `auto` only; never `temperature` / `top_p` / `top_k`, a
+  forced tool choice, `thinking: disabled` or an assistant prefill; `thinking` and `fallback` content blocks
+  are ignored; on Sonnet / Opus the request asks for Anthropic's server-side refusal fallback
+  (`fallbacks: "default"` + its beta header), never on Haiku.
 - **Sent (one data source, `CLAUDE_SENDS`, used by the explainer, Settings, About and the landing page):** the
   new message and the last 8 turns (minus any turn that used Health), today's plan and the next 7 days,
   4 weeks of top sets (exercise, weight, reps, dates), plan changes and the focus block, week/month scores,
   today's food totals vs targets, goal kind and lift goals, the read-only tool results (week, progress,
   exercise info, food ideas). **Never:** Health data (including the "Lighter today?" reasons), body weight,
   body fat, lean mass, measurements, progress photos, check-in answers, how-you-feel-today, notes, the
-  intake's own-words goal text (M12-s3-q5), the camera, the dev log.
+  intake's own-words goal text (M12-s3-q5), the camera, heart rate from the watch and head motion from
+  AirPods (M14), the dev log.
 - **Same tools and validation:** the `propose*` tools from `src/core/trainer/tools.ts` as Messages-API tools;
   a tool call becomes a Proposal through `runToolCall`; nothing changes without his tap; `sanitizeReply` on
   every reply; red flags never reach Claude. Instructions: the M10 safety lines verbatim plus a human-trainer
   persona (warm, plain, one clarifying question when something is missing, never promise a change in text).
 - **Order (M12-s3-q1):** with Claude on, free text goes Claude → Apple → quick replies (setting: Apple first,
-  with **Ask Claude instead** under Apple / quick-reply answers). Chips always use the rules.
+  with **Ask Claude instead** under Apple / quick-reply answers). Chips always use the rules. **Planner
+  default 2026-12-01 (M12-s3-q9, not blocking):** the 1.15.2 / 1.16.2 routing stays in front of Claude
+  too: change requests the rules read go to the rules' card, own-number questions with saved data are
+  answered in code, red flags / empty / Thai never reach a model; Claude gets open chat and what the rules
+  can't place. **Ask Claude instead** sends the message to Claude past the action/facts routing (never
+  past a red flag).
 - **Fallbacks, each with a one-line note:** no internet (no request is made), key not working (401/403),
   busy / rate-limited / server error / timeout, no key yet (once), daily limit used up (once a day).
-- **Cost guard:** model picker (default the current Sonnet tier, M12-s3-q3; also Haiku and Opus 5.5), daily
+- **Cost guard:** model picker (default `claude-sonnet-5-5`, M12-s3-q3; also `claude-haiku-5-5` and
+  `claude-opus-5-5`), daily
   limit 10 / 30 / 60 questions (default 30, M12-s3-q4), and usage today and this month (questions, tokens,
   "about US$x" from a price table kept as data with its check date).
 - **Model ids and prices are checked in the current Anthropic docs before building** (CLAUDE.md rule 8).

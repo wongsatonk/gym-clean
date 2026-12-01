@@ -615,7 +615,9 @@ export type AppRoute =
   // M14: Settings → Apple Watch, AirPods, and the owner-only head-motion clip recorder.
   | 'settings/watch'
   | 'settings/airpods'
-  | 'settings/headclip';
+  | 'settings/headclip'
+  // M12 slice 3: Settings → Claude coach.
+  | 'settings/claude';
 
 /** native = iPhone app only. */
 export type TodoPlatform = 'any' | 'native';
@@ -770,8 +772,8 @@ export type CoachSettings = CoachDecisionSettings & {
   brainNotes?: Partial<Record<BrainUnavailableReason, number>>;
   /** M12 slice 3: the opt-in Claude coach. Never holds the key (that lives in the iPhone Keychain). */
   claude?: ClaudeSettings;
-  /** When each Claude note was last shown (noKey once; capReached once a day). */
-  claudeNotes?: Partial<Record<ClaudeUnavailableReason, number>>;
+  /** Claude note policy: noKey shown once (time), capReached once per local day. */
+  claudeNotes?: { noKey?: number; capReachedDay?: string };
 };
 
 // ---- M12 slice 3: Claude coach, the user's own key ----
@@ -810,10 +812,12 @@ export type GymClaudeBridge = {
   setKey(key: string): Promise<void>;
   removeKey(): Promise<void>;
   testKey(): Promise<{ ok: true } | { ok: false; code: BrainErrorCode }>;
-  send(
-    body: string,
-    timeoutMs: number,
-  ): Promise<{ status: number; body: string } | { status: 0; code: BrainErrorCode }>;
+  /** The plugin adds the key and, only when `refusalFallback`, its fixed beta header. */
+  send(req: {
+    body: string;
+    timeoutMs: number;
+    refusalFallback: boolean;
+  }): Promise<{ status: number; body: string; requestId?: string }>;
 };
 
 export type ReminderKind = 'session' | 'missedDay' | 'sundayRecap';

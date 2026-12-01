@@ -4394,6 +4394,11 @@ export function mountApp(root: HTMLElement): void {
         setEnter('settings');
         void openHeadClip();
         return;
+      case 'settings/claude':
+        // M12 slice 3: opens Settings → Coach until task 19 wires the Claude screen.
+        setEnter('settings');
+        openCoachSettings();
+        return;
       default: {
         const unhandled: never = route;
         throw new Error(`Unhandled route: ${String(unhandled)}`);

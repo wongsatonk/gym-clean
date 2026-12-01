@@ -32,6 +32,10 @@ const CODES: BrainErrorCode[] = [
   'unsupportedLanguage',
   'timeout',
   'other',
+  'auth',
+  'rateLimited',
+  'busy',
+  'offline',
 ];
 
 describe('brain note copy (data)', () => {
