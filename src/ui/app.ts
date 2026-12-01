@@ -4488,15 +4488,91 @@ export function mountApp(root: HTMLElement): void {
     if (view.screen === 'brainEval') render();
   }
 
+  /** M12 slice 3: which brain the owner eval runs on (Claude only in the iPhone app). */
+  let evalBrain: 'apple' | 'claude' = 'apple';
+
   function brainEvalView(): HTMLElement {
+    const withClaude = native === true && gymClaude !== null;
     return brainEvalScreen(
-      { ...evalState, tokens: evalTokens },
+      {
+        ...evalState,
+        tokens: evalTokens,
+        ...(withClaude
+          ? {
+              brain: evalBrain,
+              claude: { model: claudeSettingsNow().model, ...(evalState.claude ?? {}) },
+            }
+          : {}),
+      },
       {
         onBack: backToSettings,
-        onRun: () => void runEval(),
+        onRun: () => void (evalBrain === 'claude' ? runClaudeEval(false) : runEval()),
         onExport: () => exportEval(),
+        ...(withClaude
+          ? {
+              onBrain: (b: 'apple' | 'claude') => {
+                evalBrain = b;
+                const prev = evalState.report;
+                evalState = { state: 'idle', ...(prev ? { report: prev } : {}) };
+                render();
+              },
+              onConfirm: () => void runClaudeEval(true),
+              onCancelConfirm: () => {
+                const prev = evalState.report;
+                evalState = { state: 'idle', ...(prev ? { report: prev } : {}) };
+                render();
+              },
+            }
+          : {}),
       },
     );
+  }
+
+  /** Claude eval: first the cost estimate (nothing sent); `confirmed` runs it. */
+  async function runClaudeEval(confirmed: boolean): Promise<void> {
+    const gc = gymClaude;
+    if (evalState.state === 'running' || !gc) return;
+    const prev = evalState.report;
+    const model = claudeSettingsNow().model;
+    evalState = { state: 'running', ...(prev ? { report: prev } : {}) };
+    render();
+    try {
+      const res = await runBrainEval({
+        brain: {
+          kind: 'claude',
+          bridge: gc,
+          model,
+          usage: claudeUsage,
+          ...(confirmed ? { confirmed: true } : {}),
+        },
+        program,
+        catalog: trainerCatalog,
+        now: () => now(),
+        onProgress: (done, total) => {
+          if (total <= 0) return;
+          evalState = { ...evalState, progress: { done, total } };
+          if (view.screen === 'brainEval') render();
+        },
+      });
+      if (res.ok) evalState = { state: 'done', report: res.report };
+      else if ('confirm' in res)
+        evalState = {
+          state: 'confirm',
+          claude: { model, estimate: res.confirm },
+          ...(prev ? { report: prev } : {}),
+        };
+      else
+        evalState = {
+          state: 'idle',
+          claude: { model, reason: res.reason },
+          ...(prev ? { report: prev } : {}),
+        };
+    } catch (err) {
+      logDbError(err);
+      evalState = { state: 'idle', ...(prev ? { report: prev } : {}) };
+    }
+    if (confirmed) void refreshClaude();
+    if (view.screen === 'brainEval') render();
   }
 
   async function runEval(): Promise<void> {
