@@ -647,7 +647,10 @@ export type TodoDetectorId =
   | 'micUses'
   | 'reminderOn'
   | 'checkInDone'
-  | 'oneSidedSet';
+  | 'oneSidedSet'
+  // M12 slice 3 (Checkpoint N).
+  | 'claudeKeySaved'
+  | 'claudeAnswers';
 
 export type TodoOption = { id: string; label: string };
 

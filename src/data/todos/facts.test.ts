@@ -245,6 +245,7 @@ describe('gatherFacts', () => {
       micMessages: 0,
       checkInsDone: 0,
       oneSidedSets: 0,
+      claudeReplies: 0,
     });
     expect(f.flags).toEqual({
       calendarAfterSession: true,
@@ -253,6 +254,7 @@ describe('gatherFacts', () => {
       signingPaid: true,
       intakeDone: true,
       reminderOn: false,
+      claudeKeySaved: false,
     });
     // Latest-noted build = the running one unless told otherwise.
     expect(f.buildFirstSeenAt).toBe(day(14, 8));
@@ -320,6 +322,51 @@ describe('gatherFacts', () => {
         false,
       );
     }
+  });
+
+  it('counts Claude replies (coach role, source claude) apart from Apple replies', async () => {
+    await seedSlice2();
+    for (let i = 0; i < 2; i++)
+      await db.chatMessages.add({
+        createdAt: day(15),
+        role: 'coach',
+        text: 'Made-up Claude reply',
+        source: 'claude',
+        phase: 'today',
+      });
+    // His own message marked claude (should never happen) is not a reply.
+    await db.chatMessages.add({
+      createdAt: day(15),
+      role: 'user',
+      text: 'Made-up user line',
+      source: 'claude',
+      phase: 'today',
+    });
+    const f = await gatherFacts(db, 'native', NOW);
+    expect(f.counts.claudeReplies).toBe(2);
+    expect(f.counts.appleReplies).toBe(4);
+  });
+
+  it('claudeKeySaved comes only from the bridge answer passed in (true only for true)', async () => {
+    expect((await gatherFacts(db, 'native', NOW)).flags.claudeKeySaved).toBe(false);
+    expect(
+      (await gatherFacts(db, 'native', NOW, { claudeKeySaved: true })).flags.claudeKeySaved,
+    ).toBe(true);
+    expect(
+      (await gatherFacts(db, 'native', NOW, { claudeKeySaved: false })).flags.claudeKeySaved,
+    ).toBe(false);
+    // A key-like value in a damaged settings row never turns the flag on or leaks into the facts.
+    await db.settings.put({
+      key: 'coach',
+      value: {
+        claude: { on: true, model: 'claude-sonnet-5-5', dailyCap: 30, order: 'claudeFirst' },
+        claudeApiKey: 'sk-ant-test-made-up-0000',
+      },
+    });
+    const f = await gatherFacts(db, 'native', NOW, { claudeKeySaved: true });
+    expect(f.flags.claudeKeySaved).toBe(true);
+    expect(JSON.stringify(f)).not.toMatch(/sk-ant|made-up-0000|sonnet|claudeFirst/);
+    expect((await gatherFacts(db, 'native', NOW)).flags.claudeKeySaved).toBe(false);
   });
 
   it('a damaged intake row does not count as answered', async () => {

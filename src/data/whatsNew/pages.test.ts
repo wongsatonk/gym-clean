@@ -14,6 +14,7 @@ import type { WhatsNewPage } from '../../core/types';
 // Test-only: the tour draws only known icons (whatsNewTour.ts `isIcon`), so new pages use them.
 import { ICON_NAMES } from '../../ui/icons';
 import { TODO_TOPICS } from '../todos/topics';
+import { CLAUDE_NEVER_SENDS, CLAUDE_SENDS } from '../../core/trainer/claude/sends';
 import { WHATS_NEW_PAGES } from './pages';
 
 const sentences = (s: string) => s.split(/(?<=[.!?])\s+/).filter((x) => x.trim() !== '');
@@ -534,7 +535,105 @@ describe('WHATS_NEW_PAGES', () => {
     });
   });
 
-  it('holds only releases 1.12.0 to 1.17.0, every page in one of them', () => {
+  const r118 = WHATS_NEW_PAGES.filter((p) => p.release === '1.18.0');
+
+  // 1.18.0: M12 slice 3 "Claude coach" (opt-in, your own Anthropic key, iPhone app only).
+  describe('1.18.0 (M12 slice 3 Claude coach)', () => {
+    const text = (id: string) => {
+      const p = r118.find((x) => x.id === id);
+      return `${p?.title} ${p?.what} ${p?.why}`;
+    };
+    const all = r118.map((p) => `${p.title} ${p.what} ${p.why}`).join(' ');
+
+    it('has two pages, for everyone, Try it in Settings > Claude coach, drawn icons', () => {
+      expect(r118.map((p) => [p.id, p.tryIt, p.icon, p.owner])).toEqual([
+        ['claude-coach', 'settings/claude', 'chat', undefined],
+        ['claude-sent', 'settings/claude', 'lock', undefined],
+      ]);
+      expect(r118[0]?.title).toBe('Claude coach (optional)');
+      for (const p of r118) expect(ICON_NAMES as string[], p.id).toContain(p.icon);
+    });
+
+    it('every page says it is for the iPhone app (the PWA has no Claude)', () => {
+      for (const p of r118) expect(p.what, p.id).toMatch(/^In the iPhone app, /);
+    });
+
+    it('says what it is, that it uses your own Anthropic key, you pay Anthropic, off until on', () => {
+      const t = text('claude-coach');
+      expect(t).toMatch(/Claude/);
+      expect(t).toMatch(/Coach/);
+      expect(t).toMatch(/your own Anthropic key/);
+      expect(t).toMatch(/You pay Anthropic/);
+      expect(t).toMatch(/daily limit/i);
+      expect(t).toMatch(/off until you turn it on/i);
+    });
+
+    it('names every CLAUDE_SENDS item and every CLAUDE_NEVER_SENDS group', () => {
+      const t = text('claude-sent');
+      // The page groups the lists in plain words (one source: core/trainer/claude/sends.ts).
+      const sends: Record<string, RegExp> = {
+        messages: /messages/,
+        plan: /plan/,
+        planChanges: /plan/,
+        topSets: /workout numbers/,
+        scores: /workout numbers/,
+        food: /today's food totals/,
+        goals: /goals/,
+        lookups: /plan|workout numbers/,
+      };
+      expect(Object.keys(sends).sort()).toEqual(CLAUDE_SENDS.map((i) => i.id).sort());
+      for (const [id, re] of Object.entries(sends)) expect(t, id).toMatch(re);
+      const never: Record<string, RegExp> = {
+        health: /Health data/,
+        body: /body numbers/,
+        measurements: /body numbers/,
+        photos: /photos/,
+        checkIns: /check-ins/,
+        dayFeel: /check-ins/,
+        notes: /notes/,
+        goalWords: /notes/,
+        camera: /video/,
+        heartRate: /heart rate/,
+        headMotion: /head movement/,
+        devlog: /Settings/,
+        key: /Settings/,
+      };
+      expect(Object.keys(never).sort()).toEqual(CLAUDE_NEVER_SENDS.map((i) => i.id).sort());
+      for (const [id, re] of Object.entries(never)) expect(t, id).toMatch(re);
+      // The never-sent list sits in its own sentence; the full lists are in Settings.
+      expect(r118.find((p) => p.id === 'claude-sent')?.why).toMatch(/^Never /);
+      expect(t).toMatch(/full list/);
+    });
+
+    it('never asks for a key and shows nothing key-like; says "you", no medical words', () => {
+      expect(all).not.toMatch(/sk-ant|paste your key here|api key:/i);
+      for (const p of r118) {
+        const s = `${p.title} ${p.what} ${p.why}`;
+        expect(s, p.id).not.toMatch(/\b(he|she|his|her|him|hers|wife|husband)\b/i);
+        expect(s, p.id).not.toMatch(/\b(cure|heal|prevent|guarantee|clinically|medical)\b/i);
+      }
+    });
+
+    it('is shown after 1.17.0; from 1.16.3 both, newest first; adds the Checkpoint N to-do', () => {
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.17.0' }, '1.17.0', true)).toEqual([]);
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.17.0' }, '1.18.0', true)).toEqual(r118);
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.16.3' }, '1.18.0', true)).toEqual([
+        ...r118,
+        ...r117,
+      ]);
+      expect(replayPages(WHATS_NEW_PAGES, '1.18.0')).toEqual(r118);
+      expect(addedTopics(TODO_TOPICS, tourReleases(r118), true).map((t) => t.id)).toEqual([
+        'claude-coach',
+      ]);
+      // Owner mode off: the same pages (none is owner-only) and no to-do.
+      expect(tourToShow(WHATS_NEW_PAGES, { seenRelease: '1.17.0' }, '1.18.0', true, false)).toEqual(
+        r118,
+      );
+      expect(addedTopics(TODO_TOPICS, tourReleases(r118), false)).toEqual([]);
+    });
+  });
+
+  it('holds only releases 1.12.0 to 1.18.0, every page in one of them', () => {
     expect(
       r112.length +
         r113.length +
@@ -545,7 +644,8 @@ describe('WHATS_NEW_PAGES', () => {
         r1161.length +
         r1162.length +
         r1163.length +
-        r117.length,
+        r117.length +
+        r118.length,
     ).toBe(WHATS_NEW_PAGES.length);
   });
 

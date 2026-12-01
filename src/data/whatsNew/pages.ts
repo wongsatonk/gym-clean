@@ -421,4 +421,25 @@ export const WHATS_NEW_PAGES: readonly WhatsNewPage[] = [
     tryIt: 'settings/airpods',
     icon: 'bars',
   },
+  // 1.18.0: M12 slice 3 "Claude coach" (opt-in, your own Anthropic key). iPhone app only, and
+  // there is no platform field, so each page says so. The sent / never-sent groups follow
+  // core/trainer/claude/sends.ts (`CLAUDE_SENDS` / `CLAUDE_NEVER_SENDS`; pages.test.ts maps each id).
+  {
+    release: '1.18.0',
+    id: 'claude-coach',
+    title: 'Claude coach (optional)',
+    what: 'In the iPhone app, Claude can answer you in Coach, using your own Anthropic key.',
+    why: 'You pay Anthropic for what you use, up to a daily limit you pick. It is off until you turn it on.',
+    tryIt: 'settings/claude',
+    icon: 'chat',
+  },
+  {
+    release: '1.18.0',
+    id: 'claude-sent',
+    title: 'What Claude gets',
+    what: "In the iPhone app, when it is on, Claude gets your messages, plan, goals, workout numbers and today's food totals.",
+    why: 'Never Health data, body numbers, photos, check-ins, notes, heart rate, head movement or video. Settings has the full list.',
+    tryIt: 'settings/claude',
+    icon: 'lock',
+  },
 ];
