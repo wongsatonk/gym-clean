@@ -99,6 +99,9 @@ Keep these script names stable; add them in milestone 0.
   clips** feature (his change, 2026-11-17): off by default, a visible recording dot, background
   people blurred, short clips saved **only on his phone** (app storage, excluded from iCloud
   backup, never synced or uploaded by the app); he alone shares a clip, via the share sheet.
+  Second exception (M12 slice 3, his OK 2026-12-01): the opt-in **Claude coach** sends chat
+  messages, the plan and workout numbers to Anthropic with the user's own key, only while
+  switched on; never video, Health data, body measurements, photos, check-ins or notes.
 - **Fixtures:** raw videos in `fixtures/videos/` are gitignored (they show me). Only the
   extracted landmark JSON in `fixtures/landmarks/` is committed.
 - **Readable at 2 m:** main numbers ≥ 64px, body text ≥ 20px, high contrast, dark theme,
