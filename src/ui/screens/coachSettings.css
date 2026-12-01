@@ -261,3 +261,25 @@
   font-size: var(--fs-body);
   overflow-wrap: anywhere;
 }
+
+/* ---------- Coach: the Claude coach row (M12 slice 3 task 14) ---------- */
+
+.claude-row .icon-btn-label {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.claude-row-state {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.claude-row-state.is-noKey {
+  color: var(--warn);
+}

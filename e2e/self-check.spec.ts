@@ -40,10 +40,19 @@ declare global {
     __copied: string[];
     /** Every call the fake watch / AirPods plugins saw, and how many motion prompts would show. */
     __wrist: () => { watch: string[]; airpods: string[]; prompts: number };
+    /** Every GymClaude bridge call the Claude coach row made (only hasKey is allowed). */
+    __claudeCalls: string[];
   }
 }
 
-type Mode = 'web' | 'native-ok' | 'native-two-fail' | 'native-wrist-ready' | 'native-wrist-off';
+type Mode =
+  | 'web'
+  | 'native-ok'
+  | 'native-two-fail'
+  | 'native-wrist-ready'
+  | 'native-wrist-off'
+  | 'native-claude-on'
+  | 'native-claude-nokey';
 
 const screen = (page: Page) => page.locator('main[data-screen="selfcheck"]');
 const summary = (page: Page) => page.locator('[data-selfcheck-summary]');
@@ -133,10 +142,31 @@ async function setup(page: Page): Promise<void> {
       };
     };
     const ok = <T>(v: T) => Promise.resolve(v);
+    // M12 slice 3: Claude coach on (with or without a key) or never set (off). A request would be
+    // testKey / send: recorded, so the test can say none happened.
+    window.__claudeCalls = [];
+    const claudeOf = (mode: Mode) => {
+      if (mode !== 'native-claude-on' && mode !== 'native-claude-nokey') return {};
+      const rec = (name: string) => () => (window.__claudeCalls.push(name), ok(undefined));
+      return {
+        claudeSettings: () =>
+          ok({ on: true, model: 'claude-sonnet-5-5', dailyCap: 30, order: 'claudeFirst' }),
+        claude: () =>
+          ok({
+            hasKey: () => (
+              window.__claudeCalls.push('hasKey'),
+              ok({ hasKey: mode === 'native-claude-on' })
+            ),
+            testKey: rec('testKey'),
+            send: rec('send'),
+          }),
+      };
+    };
     // A fake store that reads back what was written.
     const m = new Map<string, unknown>();
     const fakes = (mode: Mode, twoFail: boolean) => ({
       ...wrist(mode),
+      ...claudeOf(mode),
       release: '1.15.0',
       build: 'abc1234',
       native: true,
@@ -233,11 +263,11 @@ test('web: the real checks run without a prompt, a request off the phone or a wo
   await expect(row(page, 'storage')).toHaveAttribute('data-state', 'ok');
   await expect(row(page, 'voice')).toContainText('1 English voice');
   await expect(row(page, 'version')).toContainText('1.15.0 (build abc1234), web app');
-  for (const id of ['brain', 'speech', 'notifications', 'health', 'watch', 'airpods']) {
+  for (const id of ['brain', 'claude', 'speech', 'notifications', 'health', 'watch', 'airpods']) {
     await expect(row(page, id)).toHaveAttribute('data-state', 'info');
     await expect(row(page, id)).toContainText('iPhone app only');
   }
-  await expect(summary(page)).toHaveText('All 10 ready');
+  await expect(summary(page)).toHaveText('All 11 ready');
   expect(await getSetting(page, 'selfCheckTemp')).toBeUndefined();
 
   expect(await page.evaluate(() => window.__asked)).toEqual([]);
@@ -251,14 +281,14 @@ test('web: the real checks run without a prompt, a request off the phone or a wo
   await shot(page, 'selfcheck-web', (n) => testInfo.outputPath(n));
 });
 
-test('iPhone app, all ready: "All 10 ready", every row OK as a word and an icon', async ({
+test('iPhone app, all ready: "All 11 ready", every row OK as a word and an icon', async ({
   page,
 }, testInfo) => {
   await setup(page);
   await page.evaluate(() => window.__mountSelfCheck('native-ok'));
-  await expect(summary(page)).toHaveText('All 10 ready');
+  await expect(summary(page)).toHaveText('All 11 ready');
   const rows = page.locator('[data-check]');
-  await expect(rows).toHaveCount(11);
+  await expect(rows).toHaveCount(12);
   for (const r of await rows.all()) {
     await expect(r.locator('svg')).toHaveCount(1);
     await expect(r.locator('.selfcheck-word')).toHaveText(/^(OK|Info)$/);
@@ -299,7 +329,7 @@ test('iPhone app, two failing: fixes shown, Run again, Copy results is plain tex
     'Version 1.15.0 (build abc1234)',
     '2 need attention',
   ]);
-  expect(lines).toHaveLength(14);
+  expect(lines).toHaveLength(15);
   expect(text).toContain(
     "Pose engine (camera reps): Failed. couldn't load vision_wasm_internal.js",
   );
@@ -316,7 +346,7 @@ test.describe('M14: Apple Watch and AirPods rows (read only, never prompt)', () 
   }, testInfo) => {
     await setup(page);
     await page.evaluate(() => window.__mountSelfCheck('native-ok'));
-    await expect(summary(page)).toHaveText('All 10 ready');
+    await expect(summary(page)).toHaveText('All 11 ready');
     await expect(summary(page)).toHaveAttribute('data-tone', 'ready');
     for (const id of ['watch', 'airpods']) {
       await expect(row(page, id)).toHaveAttribute('data-state', 'info');
@@ -339,7 +369,7 @@ test.describe('M14: Apple Watch and AirPods rows (read only, never prompt)', () 
   test('watch and AirPods set up: both "Ready"', async ({ page }, testInfo) => {
     await setup(page);
     await page.evaluate(() => window.__mountSelfCheck('native-wrist-ready'));
-    await expect(summary(page)).toHaveText('All 10 ready');
+    await expect(summary(page)).toHaveText('All 11 ready');
     for (const id of ['watch', 'airpods']) {
       await expect(row(page, id)).toHaveAttribute('data-state', 'ok');
       await expect(row(page, id).locator('.selfcheck-word')).toHaveText('OK');
@@ -383,6 +413,48 @@ test.describe('M14: Apple Watch and AirPods rows (read only, never prompt)', () 
     expect(await page.evaluate(() => window.__spoken)).toEqual([]);
     await readable(page);
     await shot(page, 'm14-selfcheck-attention', (n) => testInfo.outputPath(n));
+  });
+});
+
+test.describe('M12 slice 3: Claude coach row (reads hasKey only, never a request)', () => {
+  test('off by default: "Off", still all ready', async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => window.__mountSelfCheck('native-ok'));
+    await expect(summary(page)).toHaveText('All 11 ready');
+    await expect(row(page, 'claude')).toHaveAttribute('data-state', 'info');
+    await expect(row(page, 'claude').locator('.selfcheck-name')).toHaveText('Claude coach');
+    await expect(row(page, 'claude').locator('.selfcheck-detail')).toHaveText(/^Off\./);
+    expect(await page.evaluate(() => window.__claudeCalls)).toEqual([]);
+  });
+
+  test('on with a key saved: OK, "On, key saved"; only hasKey was called', async ({
+    page,
+  }, testInfo) => {
+    const offsite = await guardNetwork(page);
+    await setup(page);
+    await page.evaluate(() => window.__mountSelfCheck('native-claude-on'));
+    await expect(summary(page)).toHaveText('All 11 ready');
+    await expect(row(page, 'claude')).toHaveAttribute('data-state', 'ok');
+    await expect(row(page, 'claude').locator('.selfcheck-detail')).toHaveText('On, key saved');
+    expect(await page.evaluate(() => window.__claudeCalls)).toEqual(['hasKey']);
+    expect(offsite).toEqual([]);
+    await readable(page);
+    await row(page, 'claude').scrollIntoViewIfNeeded();
+    await shot(page, 'm12s3-selfcheck-claude-on', (n) => testInfo.outputPath(n));
+  });
+
+  test('on without a key: the one warning, with where to add it', async ({ page }, testInfo) => {
+    await setup(page);
+    await page.evaluate(() => window.__mountSelfCheck('native-claude-nokey'));
+    await expect(summary(page)).toHaveText('1 needs attention');
+    await expect(row(page, 'claude')).toHaveAttribute('data-state', 'warn');
+    await expect(row(page, 'claude').locator('.selfcheck-detail')).toHaveText('On, no key.');
+    await expect(row(page, 'claude').locator('[data-check-fix]')).toHaveText(
+      'Add your key in Settings > Coach > Claude coach, or turn it off there.',
+    );
+    expect(await page.evaluate(() => window.__claudeCalls)).toEqual(['hasKey']);
+    await readable(page);
+    await shot(page, 'm12s3-selfcheck-claude-nokey', (n) => testInfo.outputPath(n));
   });
 });
 
@@ -441,7 +513,7 @@ async function openWired(page: Page): Promise<void> {
 async function wiredCommon(page: Page, offsite: string[], errors: string[]): Promise<string> {
   await expect(row(page, 'pose')).toHaveAttribute('data-state', 'ok');
   await expect(row(page, 'voice')).toContainText('1 English voice');
-  await expect(summary(page)).toHaveText('All 10 ready');
+  await expect(summary(page)).toHaveText('All 11 ready');
   await page.locator('[data-selfcheck-copy]').click();
   await expect(page.locator('[data-selfcheck-copied]')).toBeVisible();
   const copied = await page.evaluate(() => window.__copied);

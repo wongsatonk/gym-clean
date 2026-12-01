@@ -10,7 +10,8 @@
 //
 // e2e hooks: `main[data-screen="coach-settings"]`, `[data-brain-status="apple"|"rules"|"unknown"]`
 // (+ `data-brain-reason`), `[data-brain-howto]`, `[data-brain-recheck]`,
-// `[data-speak-replies=<mic|always|off>]` (aria-pressed), `[data-speak-note]`.
+// `[data-speak-replies=<mic|always|off>]` (aria-pressed), `[data-speak-note]`,
+// `[data-claude-open]` (`data-claude-row` = off | on | noKey; M12 slice 3 task 14).
 import type { BrainUnavailableReason, CoachSettings } from '../../core/types';
 import { backButton } from '../backButton';
 import { h } from '../dom';
@@ -33,6 +34,8 @@ export type CoachSettingsProps = {
   speakReplies?: SpeakReplies | undefined;
   /** A status check is running (after Check again). */
   checking?: boolean | undefined;
+  /** M12 slice 3: the Claude coach row's word (main computes it with `claudeRowState`). */
+  claude?: ClaudeRowState | undefined;
 };
 
 export type CoachSettingsActions = {
@@ -40,6 +43,8 @@ export type CoachSettingsActions = {
   onSpeakReplies: (v: SpeakReplies) => void;
   /** Read Apple Intelligence's status again (after he turned it on). Omit → no button. */
   onRecheck?: (() => void) | undefined;
+  /** M12 slice 3: opens Settings → Claude coach. Omit → no Claude coach row. */
+  onClaude?: (() => void) | undefined;
 };
 
 export const APPLE_TITLE = 'On-device AI';
@@ -83,6 +88,25 @@ export const SPEAK_OPTIONS: readonly { id: SpeakReplies; label: string; note: st
   { id: 'off', label: 'Off', note: 'Replies stay on screen only.' },
 ];
 export const SPEAK_SET_NOTE = 'Never during a set.';
+export const CLAUDE_ROW_LABEL = 'Claude coach';
+
+/** M12 slice 3: the Coach row's word for Claude coach. */
+export type ClaudeRowState = 'off' | 'on' | 'noKey';
+export const CLAUDE_ROW_WORD: Record<ClaudeRowState, string> = {
+  off: 'Off',
+  on: 'On',
+  noKey: 'No key',
+};
+
+/** What the row says, from the stored `coach.claude` and the bridge's `hasKey()`. */
+export function claudeRowState(
+  claude: CoachSettings['claude'] | undefined,
+  hasKey: boolean,
+): ClaudeRowState {
+  if (!claude?.on) return 'off';
+  return hasKey ? 'on' : 'noKey';
+}
+export const CLAUDE_ROW_NOTE = 'Optional. Uses your own Anthropic key.';
 
 /** Every string the screen can show (copy test). */
 export function coachSettingsCopy(): string[] {
@@ -93,6 +117,9 @@ export function coachSettingsCopy(): string[] {
     RULES_LINE,
     UNKNOWN_LINE,
     SPEAK_SET_NOTE,
+    CLAUDE_ROW_LABEL,
+    CLAUDE_ROW_NOTE,
+    ...Object.values(CLAUDE_ROW_WORD),
     ...Object.values(BRAIN_REASON_COPY).flatMap((c) => [c.why, ...(c.how ? [c.how] : [])]),
     ...SPEAK_OPTIONS.flatMap((o) => [o.label, o.note]),
   ];
@@ -151,6 +178,36 @@ function statusCard(p: CoachSettingsProps, a: CoachSettingsActions): HTMLElement
   );
 }
 
+/** "Claude coach  Off / On / No key" → Settings → Claude coach (a round button, word beside). */
+function claudeRow(state: ClaudeRowState, onOpen: () => void): HTMLElement {
+  const word = CLAUDE_ROW_WORD[state];
+  return h(
+    'section',
+    { class: 'set-section', 'data-section': 'claude', 'aria-labelledby': 'claude-row-head' },
+    h(
+      'h2',
+      { class: 'set-head', id: 'claude-row-head' },
+      icon('spark', 'md'),
+      h('span', {}, CLAUDE_ROW_LABEL),
+    ),
+    iconButton({
+      icon: 'spark',
+      label: `${CLAUDE_ROW_LABEL}: ${word}`,
+      labelAt: 'beside',
+      wideHit: true,
+      class: 'set-ib-pill set-row claude-row',
+      labelContent: [
+        h('span', { class: 'claude-row-name' }, CLAUDE_ROW_LABEL),
+        h('span', { class: `claude-row-state is-${state}` }, word),
+      ],
+      ariaLabel: `${CLAUDE_ROW_LABEL}: ${word}`,
+      hooks: { 'data-claude-open': true, 'data-claude-row': state },
+      onClick: () => onOpen(),
+    }),
+    h('p', { class: 'set-note muted' }, CLAUDE_ROW_NOTE),
+  );
+}
+
 export function coachSettingsScreen(p: CoachSettingsProps, a: CoachSettingsActions): HTMLElement {
   const speak = p.speakReplies ?? 'mic';
   const chosen = SPEAK_OPTIONS.find((o) => o.id === speak) ?? SPEAK_OPTIONS[0];
@@ -180,6 +237,7 @@ export function coachSettingsScreen(p: CoachSettingsProps, a: CoachSettingsActio
     h('header', { class: 'top-bar' }, backButton(a.onBack)),
     h('h1', { class: 'page-title' }, 'Coach'),
     statusCard(p, a),
+    a.onClaude ? claudeRow(p.claude ?? 'off', a.onClaude) : null,
     h(
       'section',
       { class: 'set-section', 'data-section': 'speak-replies', 'aria-labelledby': 'speak-head' },

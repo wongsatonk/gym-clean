@@ -7,6 +7,7 @@ import type { WatchStatus } from '../native/watch';
 import { summaryText, type CheckRow, type SelfCheck } from './screens/selfCheck';
 import {
   AIRPODS_COPY,
+  CLAUDE_CHECK_COPY,
   SELF_CHECK_IDS,
   WATCH_COPY,
   defaultSelfCheckDeps,
@@ -78,7 +79,7 @@ const run = (d: SelfCheckDeps, id: string) => byId(selfCheckRuns(d), id).run();
 afterEach(() => vi.useRealTimers());
 
 describe('selfCheckRuns', () => {
-  it('has the eleven checks in order, plain names, only the version row is info-only', () => {
+  it('has the twelve checks in order, plain names, only the version row is info-only', () => {
     const checks = selfCheckRuns(deps());
     expect(checks.map((c) => c.id)).toEqual([...SELF_CHECK_IDS]);
     expect(SELF_CHECK_IDS).toEqual([
@@ -88,6 +89,7 @@ describe('selfCheckRuns', () => {
       'voice',
       'storage',
       'brain',
+      'claude',
       'speech',
       'notifications',
       'health',
@@ -97,6 +99,7 @@ describe('selfCheckRuns', () => {
     expect(checks.filter((c) => c.info).map((c) => c.id)).toEqual(['version']);
     expect(byId(checks, 'watch').name).toBe('Apple Watch');
     expect(byId(checks, 'airpods').name).toBe('AirPods');
+    expect(byId(checks, 'claude').name).toBe('Claude coach');
     for (const c of checks) expect(c.name.length).toBeGreaterThan(3);
   });
 
@@ -437,7 +440,7 @@ describe('selfCheckRuns', () => {
 
     it('iPhone app: still all ready (the two rows read "Not used")', async () => {
       const r = await rows(deps());
-      expect(summaryText(r)).toBe('All 10 ready');
+      expect(summaryText(r)).toBe('All 11 ready');
       for (const id of ['watch', 'airpods']) {
         const x = r.find((y) => y.id === id);
         expect(x?.state, id).toBe('info');
@@ -447,7 +450,7 @@ describe('selfCheckRuns', () => {
 
     it('web: still all ready (the two rows say iPhone app only)', async () => {
       const r = await rows(deps({ native: false }));
-      expect(summaryText(r)).toBe('All 10 ready');
+      expect(summaryText(r)).toBe('All 11 ready');
     });
 
     it('a watch with Health off or AirPods with motion off is the one thing that needs attention', async () => {
@@ -466,6 +469,140 @@ describe('selfCheckRuns', () => {
       expect(s, s).not.toMatch(GENDERED);
       expect(s, s).not.toMatch(/\b(injur\w*|pain|medical|diagnos\w*)\b/i);
     }
+  });
+
+  describe('Claude coach (M12 slice 3 task 14b)', () => {
+    const ON = {
+      on: true,
+      model: 'claude-sonnet-5-5' as const,
+      dailyCap: 30 as const,
+      order: 'claudeFirst' as const,
+    };
+    /** A bridge where only hasKey exists; testKey / send would be a request and are recorded. */
+    function bridgeOf(hasKey: boolean | Error) {
+      const request = vi.fn();
+      const has = vi.fn(() =>
+        hasKey instanceof Error ? Promise.reject(hasKey) : Promise.resolve({ hasKey }),
+      );
+      const b = {
+        hasKey: has,
+        testKey: request,
+        send: request,
+        setKey: request,
+        removeKey: request,
+      };
+      return { claude: vi.fn(() => Promise.resolve(b)), has, request };
+    }
+
+    it('off (stored off, or never set): info "Off", the bridge is never loaded', async () => {
+      for (const stored of [undefined, { ...ON, on: false }]) {
+        const b = bridgeOf(true);
+        const r = await run(
+          deps({ claudeSettings: () => Promise.resolve(stored), claude: b.claude }),
+          'claude',
+        );
+        expect(r).toEqual({ state: 'info', detail: CLAUDE_CHECK_COPY.off });
+        expect(b.claude).not.toHaveBeenCalled();
+      }
+      // No settings reader at all (older wiring) reads as off.
+      expect((await run(deps(), 'claude')).state).toBe('info');
+    });
+
+    it('on + key saved: OK; reads hasKey only, never Test key or a request', async () => {
+      const b = bridgeOf(true);
+      const r = await run(
+        deps({ claudeSettings: () => Promise.resolve(ON), claude: b.claude }),
+        'claude',
+      );
+      expect(r).toEqual({ state: 'ok', detail: 'On, key saved' });
+      expect(b.has).toHaveBeenCalledTimes(1);
+      expect(b.request).not.toHaveBeenCalled();
+    });
+
+    it('on, no key: the warning with where to add it', async () => {
+      const b = bridgeOf(false);
+      const r = await run(
+        deps({ claudeSettings: () => Promise.resolve(ON), claude: b.claude }),
+        'claude',
+      );
+      expect(r).toEqual({
+        state: 'warn',
+        detail: 'On, no key.',
+        fix: CLAUDE_CHECK_COPY.noKeyFix,
+      });
+      expect(b.request).not.toHaveBeenCalled();
+    });
+
+    it("hasKey fails, or no bridge wired: a warning, Run again (never 'fail')", async () => {
+      for (const claude of [bridgeOf(new Error('plugin')).claude, undefined]) {
+        const r = await run(deps({ claudeSettings: () => Promise.resolve(ON), claude }), 'claude');
+        expect(r.state).toBe('warn');
+        expect(r.detail).toBe(CLAUDE_CHECK_COPY.cantCheck);
+      }
+    });
+
+    it('web: iPhone app only, nothing read', async () => {
+      const claudeSettings = vi.fn(() => Promise.resolve(ON));
+      const b = bridgeOf(true);
+      expect(
+        await run(deps({ native: false, claudeSettings, claude: b.claude }), 'claude'),
+      ).toEqual({ state: 'info', detail: 'iPhone app only' });
+      expect(claudeSettings).not.toHaveBeenCalled();
+      expect(b.claude).not.toHaveBeenCalled();
+    });
+
+    it('off and on + key count as ready; on without a key needs attention', async () => {
+      const rowsOf = async (d: SelfCheckDeps) => {
+        const out: CheckRow[] = [];
+        for (const c of selfCheckRuns(d))
+          out.push({ id: c.id, name: c.name, info: c.info === true, ...(await c.run()) });
+        return out;
+      };
+      expect(summaryText(await rowsOf(deps()))).toBe('All 11 ready');
+      expect(
+        summaryText(
+          await rowsOf(
+            deps({ claudeSettings: () => Promise.resolve(ON), claude: bridgeOf(true).claude }),
+          ),
+        ),
+      ).toBe('All 11 ready');
+      expect(
+        summaryText(
+          await rowsOf(
+            deps({ claudeSettings: () => Promise.resolve(ON), claude: bridgeOf(false).claude }),
+          ),
+        ),
+      ).toBe('1 needs attention');
+    });
+
+    it("real wiring reads coach.claude from settings and passes main's bridge through", async () => {
+      const stored = new Map<string, unknown>();
+      const db = {
+        settings: {
+          get: (key: string) =>
+            Promise.resolve(stored.has(key) ? { key, value: stored.get(key) } : undefined),
+        },
+      } as unknown as GymDb;
+      const b = bridgeOf(true);
+      const d = defaultSelfCheckDeps(db, {
+        release: '1.18.0',
+        build: '',
+        native: true,
+        claude: b.claude,
+      });
+      expect(await d.claudeSettings?.()).toBeUndefined();
+      stored.set('coach', { speakReplies: 'mic', claude: ON });
+      expect(await d.claudeSettings?.()).toEqual(ON);
+      expect(d.claude).toBe(b.claude);
+    });
+
+    it('copy: "you", coaching words, no gendered words, no key-like text', () => {
+      for (const s of Object.values(CLAUDE_CHECK_COPY)) {
+        expect(checkCopy(s).hits, s).toEqual([]);
+        expect(s, s).not.toMatch(/\b(he|she|his|her|him)\b/i);
+        expect(s).not.toMatch(/sk-ant-/);
+      }
+    });
   });
 
   describe('storage', () => {

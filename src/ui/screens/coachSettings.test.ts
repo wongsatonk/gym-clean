@@ -9,6 +9,7 @@ import {
   UNKNOWN_LINE,
   SPEAK_OPTIONS,
   SPEAK_SET_NOTE,
+  CLAUDE_ROW_WORD,
   coachSettingsCopy,
   coachSettingsScreen,
   type CoachSettingsProps,
@@ -149,5 +150,50 @@ describe('coachSettingsScreen', () => {
 
   it('copy passes the coaching-words check', () => {
     for (const s of coachSettingsCopy()) expect(checkCopy(s), s).toEqual({ ok: true, hits: [] });
+  });
+});
+
+describe('coachSettingsScreen: the Claude coach row (M12 slice 3 task 14)', () => {
+  function withClaude(claude?: 'off' | 'on' | 'noKey', onClaude = true) {
+    const log: string[] = [];
+    const el = asFake(
+      coachSettingsScreen(
+        { status: { brain: 'apple' }, ...(claude ? { claude } : {}) },
+        {
+          onBack: () => log.push('back'),
+          onSpeakReplies: () => undefined,
+          onClaude: onClaude ? () => log.push('claude') : undefined,
+        },
+      ),
+    );
+    return { el, log };
+  }
+
+  it('no onClaude → no row (the screen as before)', () => {
+    const { el } = withClaude('on', false);
+    expect(at(el, 'data-claude-open')).toBeUndefined();
+  });
+
+  it('Off / On / No key as a word, the whole row opens the screen', () => {
+    for (const state of ['off', 'on', 'noKey'] as const) {
+      const { el, log } = withClaude(state);
+      const row = at(el, 'data-claude-open');
+      expect(row?.getAttribute('data-claude-row')).toBe(state);
+      expect(row?.textContent).toContain('Claude coach');
+      expect(row?.textContent).toContain(CLAUDE_ROW_WORD[state]);
+      expect(row?.getAttribute('aria-label')).toBe(`Claude coach: ${CLAUDE_ROW_WORD[state]}`);
+      row?.click();
+      expect(log).toEqual(['claude']);
+    }
+    // Missing → Off.
+    expect(at(withClaude().el, 'data-claude-open')?.getAttribute('data-claude-row')).toBe('off');
+  });
+
+  it('sits between Who answers and Speak replies', () => {
+    const { el } = withClaude('off');
+    const order = el
+      .find((e) => e.hasAttribute('data-brain-status') || e.hasAttribute('data-section'))
+      .map((e) => e.getAttribute('data-section') ?? 'status');
+    expect(order).toEqual(['status', 'claude', 'speak-replies']);
   });
 });

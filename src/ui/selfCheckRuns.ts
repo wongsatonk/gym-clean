@@ -10,6 +10,9 @@
 // M14 (task 21b): "Apple Watch" and "AirPods" read the link / motion state only (`status()`,
 // `availability()`, `authorization()`, the stored AirPods switch). A phone without them reads
 // "Not used", which counts as ready (his wife's phone still reads all ready).
+// M12 slice 3 (task 14b): "Claude coach" reads the stored switch and the bridge's `hasKey()` only:
+// Off and On + key saved are ready, On without a key is the one warning. It never calls Test key
+// and never sends anything (Self-check makes no network request).
 import type { HeadMotionAvailability, HeadMotionAuthorization } from '../native/headMotion';
 import type { GymBrainAvailability } from '../native/gymBrain';
 import type { ReminderPermission } from '../native/reminders';
@@ -20,6 +23,7 @@ import { describeLoadError } from '../pose/loadError';
 import { BRAIN_REASON_COPY } from './screens/coachSettings';
 import type { CheckOutcome, SelfCheck } from './screens/selfCheck';
 import type { GymDb } from '../data/db';
+import type { ClaudeSettings, CoachSettings } from '../core/types';
 
 export const SELF_CHECK_IDS = [
   'version',
@@ -28,6 +32,7 @@ export const SELF_CHECK_IDS = [
   'voice',
   'storage',
   'brain',
+  'claude',
   'speech',
   'notifications',
   'health',
@@ -43,6 +48,7 @@ export const SELF_CHECK_NAMES: Record<SelfCheckId, string> = {
   voice: 'Coach voice',
   storage: 'Storage on this phone',
   brain: "Apple's on-device coach",
+  claude: 'Claude coach',
   speech: 'Mic speech to text',
   notifications: 'Notifications',
   health: 'Apple Health',
@@ -61,6 +67,8 @@ export const SELF_CHECK_TIMEOUT_MS: Record<SelfCheckId, number> = {
   voice: 5000,
   storage: 20_000,
   brain: 8000,
+  // hasKey() reads the Keychain on the phone; no request.
+  claude: 6000,
   speech: 8000,
   notifications: 6000,
   health: 8000,
@@ -113,6 +121,10 @@ export type SelfCheckDeps = {
   }>;
   /** The stored "Use AirPods" switch (settings 'headMotion' `on`). */
   headMotionOn: () => Promise<boolean>;
+  /** M12 slice 3: the stored `coach.claude` (undefined → off). Omitted → read as off. */
+  claudeSettings?: (() => Promise<ClaudeSettings | undefined>) | undefined;
+  /** The GymClaude bridge. Only `hasKey()` is called — never `testKey()` or `send()`. */
+  claude?: (() => Promise<{ hasKey(): Promise<{ hasKey: boolean }> }>) | undefined;
 };
 
 export type WatchHealthAccess = 'notAsked' | 'granted' | 'denied';
@@ -206,6 +218,15 @@ export const AIRPODS_COPY = {
   motionOffFix: `Turn it on in iPhone Settings > Privacy & Security > Motion & Fitness > ${APP_NAME}.`,
   notAsked: 'Not asked yet. Your iPhone asks the first time you start a set with AirPods.',
   ready: 'Ready',
+} as const;
+
+export const CLAUDE_CHECK_COPY = {
+  off: 'Off. Turn it on in Settings > Coach > Claude coach if you want.',
+  on: 'On, key saved',
+  noKey: 'On, no key.',
+  noKeyFix: 'Add your key in Settings > Coach > Claude coach, or turn it off there.',
+  cantCheck: "Couldn't check for a saved key just now.",
+  cantCheckFix: "Tap Run again. The phone's coach answers in Coach meanwhile.",
 } as const;
 
 export function selfCheckRuns(d: SelfCheckDeps): SelfCheck[] {
@@ -347,6 +368,25 @@ export function selfCheckRuns(d: SelfCheckDeps): SelfCheck[] {
       };
     }),
 
+    guarded('claude', async () => {
+      if (!d.native) return iphoneOnly();
+      const settings = d.claudeSettings ? await d.claudeSettings() : undefined;
+      if (!settings?.on) return { state: 'info', detail: CLAUDE_CHECK_COPY.off };
+      let saved: boolean;
+      try {
+        if (!d.claude) throw new Error('no bridge');
+        saved = (await (await d.claude()).hasKey()).hasKey === true;
+      } catch {
+        return {
+          state: 'warn',
+          detail: CLAUDE_CHECK_COPY.cantCheck,
+          fix: CLAUDE_CHECK_COPY.cantCheckFix,
+        };
+      }
+      if (saved) return { state: 'ok', detail: CLAUDE_CHECK_COPY.on };
+      return { state: 'warn', detail: CLAUDE_CHECK_COPY.noKey, fix: CLAUDE_CHECK_COPY.noKeyFix };
+    }),
+
     guarded('speech', async () => {
       if (!d.native) return iphoneOnly();
       const a = await (await d.speech()).availability();
@@ -461,9 +501,11 @@ export function defaultSelfCheckDeps(
     /** Main's shared watch / AirPods instances, when it has them (else loaded here, read-only). */
     watch?: SelfCheckDeps['watch'] | undefined;
     headMotion?: SelfCheckDeps['headMotion'] | undefined;
+    /** M12 slice 3: main's GymClaude bridge (src/native/claude.ts, task 9) once it exists. */
+    claude?: SelfCheckDeps['claude'] | undefined;
   },
 ): SelfCheckDeps {
-  const { watchHealthAccess, watch, headMotion, ...base } = env;
+  const { watchHealthAccess, watch, headMotion, claude, ...base } = env;
   const nav = (globalThis as { navigator?: Nav }).navigator;
   const perms = nav?.permissions;
   const persisted = nav?.storage?.persisted?.bind(nav.storage);
@@ -509,5 +551,8 @@ export function defaultSelfCheckDeps(
       const { getHeadMotionSettings } = await import('../data/wristEars');
       return (await getHeadMotionSettings(db)).on;
     },
+    claudeSettings: async () =>
+      ((await db.settings.get('coach'))?.value as CoachSettings | undefined)?.claude,
+    claude,
   };
 }

@@ -43,17 +43,22 @@ export const CLAUDE_CARD_SR = Object.freeze({
 
 let seq = 0;
 
-function section(
+/**
+ * The two lists ("sent" / "never sent") with their heads, as the card shows them. Exported for
+ * Settings → Claude coach (M12 slice 3 task 14), so both places look and read the same.
+ */
+export function claudeSendsSection(
   head: string,
   headIcon: IconName,
   items: readonly ClaudeSendItem[],
   kind: 'sends' | 'never',
+  headTag: 'h3' | 'h4' = 'h4',
 ): HTMLElement[] {
   const id = `co-head-${kind}-${++seq}`;
   const rowHook = kind === 'sends' ? 'data-claude-send' : 'data-claude-never-item';
   const sr = kind === 'sends' ? CLAUDE_CARD_SR.send : CLAUDE_CARD_SR.never;
   return [
-    h('h4', { class: `co-head co-head-${kind}`, id }, icon(headIcon, 'sm'), h('span', {}, head)),
+    h(headTag, { class: `co-head co-head-${kind}`, id }, icon(headIcon, 'sm'), h('span', {}, head)),
     h(
       'ul',
       {
@@ -114,8 +119,8 @@ export function buildClaudeOfferCard(a: ClaudeOfferCardActions): {
       h('span', {}, CLAUDE_OFFER.title),
     ),
     h('p', { class: 'co-why' }, CLAUDE_OFFER.why),
-    ...section(CLAUDE_OFFER.sendsHead, 'chat', CLAUDE_SENDS, 'sends'),
-    ...section(CLAUDE_OFFER.neverHead, 'lock', CLAUDE_NEVER_SENDS, 'never'),
+    ...claudeSendsSection(CLAUDE_OFFER.sendsHead, 'chat', CLAUDE_SENDS, 'sends'),
+    ...claudeSendsSection(CLAUDE_OFFER.neverHead, 'lock', CLAUDE_NEVER_SENDS, 'never'),
     h('p', { class: 'co-key' }, icon('help', 'sm'), h('span', {}, CLAUDE_OFFER.keyNote)),
     h('div', { class: 'co-actions co-choices' }, wanted, dismiss),
   );
