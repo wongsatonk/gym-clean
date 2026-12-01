@@ -3974,7 +3974,11 @@ export function mountApp(root: HTMLElement): void {
     await refreshClaude();
   }
 
-  function openClaudeSettings(): void {
+  /** Back from Claude coach: Coach settings when opened from its row, else Settings. */
+  let claudeBackToCoach = false;
+
+  function openClaudeSettings(fromCoachSettings = false): void {
+    claudeBackToCoach = fromCoachSettings;
     rememberSettingsScroll();
     claudeView = null;
     claudeTest = { kind: 'idle' };
@@ -4019,7 +4023,8 @@ export function mountApp(root: HTMLElement): void {
     claudeView = createClaudeSettings(claudeProps(), {
       onBack: () => {
         claudeView = null;
-        openCoachSettings();
+        if (claudeBackToCoach) openCoachSettings();
+        else backToSettings();
       },
       onTurnOn: () => void patchClaude({ on: true, explainerOkAt: Date.now() }),
       onTurnOff: () => void patchClaude({ on: false }),
@@ -4093,7 +4098,7 @@ export function mountApp(root: HTMLElement): void {
       },
       {
         onBack: backToSettings,
-        ...(native ? { onClaude: () => openClaudeSettings() } : {}),
+        ...(native ? { onClaude: () => openClaudeSettings(true) } : {}),
         onSpeakReplies: (v) => {
           coachSettings = { ...coachSettings, speakReplies: v };
           void patchCoachRow({ speakReplies: v }).catch(logDbError);
