@@ -946,11 +946,13 @@ LocalNotifications.cancel({ notifications: [{ id }] })
 
 ## Slice 3 API notes (Claude coach)
 
-M12 slice 3, checked 2026-12-01 against Anthropic's current API docs (via the main session's notes).
-The planned `GymClaude` Swift plugin keeps the API key in the iPhone Keychain and sends the request
-itself with `URLSession`; JS passes the prompt in and gets text, tool calls and usage back. **The key
-never goes back to JS**, and the plugin talks to one fixed URL only. There is no Swift SDK, so this is raw
-HTTP.
+M12 slice 3, checked 2026-12-01 against Anthropic's docs (platform.claude.com, pages listed under
+"Sources" at the end). Lines marked **(ours)** are app-side choices, not Anthropic facts.
+
+The `GymClaude` Swift plugin (`ios/App/App/Plugins/GymClaude/`) keeps the API key in the iPhone
+Keychain and sends the request itself with `URLSession`; JS passes the request body in and gets the
+status, the body and the request id back. **The key never goes back to JS**, and the plugin talks to
+one fixed host only. There is no Swift SDK, so this is raw HTTP.
 
 **Endpoint and headers** (`POST https://api.anthropic.com/v1/messages`, nothing else):
 
@@ -961,40 +963,113 @@ content-type: application/json
 anthropic-beta: server-side-fallback-2026-07-01   # Sonnet 5.5 / Opus 5.5 only, with "fallbacks": "default"
 ```
 
+The docs now show `Authorization: Bearer <key>` first and call `x-api-key` the "legacy" header;
+both are accepted, send only one. We keep `x-api-key` (the plan's choice; a later switch is one line
+in `ClaudeConstants.swift`). The fallback beta header must carry exactly `2026-07-01` for the
+`"default"` form (`2026-06-01` accepts only the explicit list); any other `server-side-fallback-*`
+value makes the API reject `fallbacks` with a 400.
+
+**Which key to make (setup step for you).** In the Claude Console, create a key **scoped to one
+workspace**. A key scoped to the whole organization must send `anthropic-workspace-id` on every
+request, else 400 `invalid_request_error`; the app sends no workspace header **(ours: one fewer
+thing to type)**. Keys can be given an expiry (3 hours to 30 days, a date, or never); an expired
+key answers 401 `authentication_error` and has to be replaced in Settings.
+
 **Body fields we send:** `model`; `max_tokens` (2048: four short sentences + one tool call + room for
 adaptive thinking); `system` (array of text blocks, the stable instructions block carries
 `cache_control: {"type":"ephemeral"}`); `messages` (first and last are `user`); `tools`
-(`{name, description, input_schema}`, `strict: true` allowed with `additionalProperties: false` +
-`required`); `tool_choice: {"type":"auto"}` only; `output_config: {"effort":"low"}`; and
-`"fallbacks": "default"` on Sonnet/Opus (never on Haiku, which has no server-side fallback).
+(`{name, description, input_schema}`); `tool_choice: {"type":"auto"}` only;
+`output_config: {"effort":"low"}`; and `"fallbacks": "default"` on Sonnet/Opus (never on Haiku:
+"Claude Haiku 5.5 has neither server-side fallback nor fallback credit").
 
-**Never send** (400 on these models or wrong for us): `temperature`, `top_p`, `top_k`; a forced
-`tool_choice` (`any` or `tool`); `thinking: {"type":"disabled"}`; an assistant prefill (a last
-message with role `assistant`).
+**`strict: true` tools** may have optional properties: the docs' own strict example lists a property
+(`unit`) that is not in `required`. Rules for a strict schema: `additionalProperties: false` on every
+object; **not supported** (400): `minimum` / `maximum` / `multipleOf`, `minLength` / `maxLength`,
+array constraints beyond `minItems` 0 or 1, recursive schemas, `oneOf` (use `anyOf`), `not`,
+external `$ref`, regex backreferences / lookaround / `\b`. Strict tool schemas are cached by
+Anthropic for up to 24 hours since last use, so no personal data in schema names, enums or patterns.
+`validateArgs` in the app stays the guard either way.
+
+**Never send** (400 on these models or wrong for us): `temperature`, `top_p`, `top_k` (400 on every
+model with `anthropic-version: 2026-10-21`); a forced `tool_choice` (`any` or `tool`);
+`thinking: {"type":"disabled"}`; an assistant prefill (a last message with role `assistant`).
 
 **Response.** Check `stop_reason` before reading `content`. Values: `end_turn`, `max_tokens`,
-`stop_sequence`, `tool_use`, `pause_turn`, `refusal` (then `stop_details.category`). Content blocks:
-`text` (`.text`), `tool_use` (`.id`, `.name`, `.input` as a JSON object; parse it, never string-match),
-`thinking` and `fallback` (both ignored). `usage`: `input_tokens`, `output_tokens`,
-`cache_creation_input_tokens`, `cache_read_input_tokens`. Error body:
-`{"type":"error","error":{"type":"...","message":"..."}}`; only `error.type` goes to JS, never the
-message text verbatim if it could echo the request.
+`stop_sequence`, `tool_use`, `pause_turn`, `refusal` (then `stop_details.category`; `stop_details`
+is null for every other reason). Content blocks: `text` (`.text`), `tool_use` (`.id`, `.name`,
+`.input` as a JSON object; parse it, never string-match), `thinking` and `fallback` (both ignored for
+the reply). `usage`: `input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
+`cache_read_input_tokens`, and `iterations` when a fallback ran (below). Every response carries a
+`request-id` header (`req_…`); error bodies repeat it as `request_id`.
 
-**Status → `BrainErrorCode`.** The union in `src/core/types.ts` today is `'guardrail' |
-'contextTooLong' | 'unsupportedLanguage' | 'timeout' | 'other'`, so `auth`, `rateLimited`, `busy` and
-`offline` must be **added by the main session** before the plugin uses them.
+**Server-side fallback in the response** (Sonnet/Opus with `"fallbacks": "default"`):
 
-| Case | API `error.type` | Code | Retry? |
+- The top-level `model` is the model that produced the returned message (the requested one or the
+  fallback).
+- A `fallback` content block marks each switch:
+  `{"type":"fallback","from":{"model":…},"to":{"model":…},"trigger":{"type":"refusal","category":…}}`;
+  on a refusal before any output it is the first block. A later turn that sticky routing sends
+  straight to the fallback model has **no** `fallback` block.
+- `usage.iterations` lists every attempt: `{"type":"message"|"fallback_message","model":…,
+  "input_tokens","output_tokens","cache_read_input_tokens","cache_creation_input_tokens"}`. The
+  top-level `usage` counts describe **only** the attempt that produced the returned message; tokens
+  of different models are never summed. Each attempt is billed at its own model's rates (a refusal
+  before any output only in the billed categories `bio`, `frontier_llm`, `reasoning_extraction`).
+- **For the cost estimate:** when `usage.iterations` is present, price each entry by its own `model`
+  and add them; otherwise price the top-level `usage` by the top-level `model`. A final
+  `stop_reason: "refusal"` means the whole chain declined.
+
+**Errors.** Body: `{"type":"error","error":{"type":"…","message":"…","details":{"error_code":"…"}},
+"request_id":"req_…"}` (`details` only on some errors). **The plugin never hands the API's error
+body to JS (ours):** for a non-2xx status it returns
+`{"type":"error","error":{"type":"<type>","details":{"error_code":"<code>"}}}` with the message
+dropped (it can echo the request). For the 400 of a spend limit **you set**, which has no
+`error_code`, the plugin writes `"error_code":"specified_spend_limit_reached"` **(ours)** after
+checking the message prefix the docs give ("You have reached your specified …").
+
+**Status → `BrainErrorCode`** (`auth`, `rateLimited`, `busy`, `offline` were added to the union in
+task 3). The plugin's own mapping is used by `testKey`; `send` returns the status and the
+sanitized body, and the TS adapter maps them the same way:
+
+| Case | API `error.type` (`details.error_code`) | Code | Retry? |
 |---|---|---|---|
-| 401, 403 | `authentication_error`, `permission_error` | `auth` (new) | no (fix the key) |
-| 429 | `rate_limit_error` | `rateLimited` (new) | yes, later; not for a monthly spend-cap 429 (how to tell them apart: TBD — check docs) |
-| 500, 529 | `api_error`, `overloaded_error` | `busy` (new) | yes |
-| 400, 404, 413, unparseable body | `invalid_request_error`, `not_found_error`, `request_too_large` | `other` | no |
+| 401 (bad, revoked or expired key) | `authentication_error` | `auth` | no (fix the key) |
+| 403 (key's role can't call this) | `permission_error` | `auth` | no |
+| 429 rate limit / ramp limit | `rate_limit_error` (`ramp_limit_exceeded` for ramp) | `rateLimited` | yes, after the `retry-after` seconds when sent |
+| 429 tier spend cap reached | `rate_limit_error` (`enforced_spend_limit_reached`), **no `retry-after`** | `rateLimited` | **no**: fails until the 1st of next month 00:00 UTC |
+| 400 spend limit you set | `invalid_request_error` (ours: `specified_spend_limit_reached`) | `rateLimited` | no (raise it in the Console) |
+| 402 | `billing_error` | `other` (ours: "check billing in the Console") | no |
+| 500, 529 | `api_error`, `overloaded_error` | `busy` | yes, unless `x-should-retry: false` |
+| 504 (or any status with `timeout_error`) | `timeout_error` | `timeout` | yes |
+| 400, 404, 409, 413, unparseable body | `invalid_request_error`, `not_found_error`, `conflict_error`, `request_too_large` | `other` | no |
 | `stop_reason: "refusal"` (HTTP 200) | — | `guardrail` | no |
-| No network (`URLError.notConnectedToInternet`, `.networkConnectionLost`, `.cannotFindHost`) | — | `offline` (new) | yes, when online |
-| `URLError.timedOut` | — | `timeout` | yes |
+| No network: `URLError` `.notConnectedToInternet`, `.networkConnectionLost`, `.cannotFindHost`, `.cannotConnectToHost`, `.dnsLookupFailed`, `.dataNotAllowed`, `.internationalRoamingOff` | — | `offline` | yes, when online |
+| `URLError.timedOut` (our deadline) | — | `timeout` | yes |
+| Any other `URLError` / transport failure | — | `other` | no |
 
-The request timeout value is ours to choose (TBD with the plan; the API docs give none).
+**Test key = `GET https://api.anthropic.com/v1/models?limit=1`** with the same `x-api-key` and
+`anthropic-version` headers and no body. 200 → key works. The Models API lists models and runs no
+model, so it generates no tokens; the docs give no price for it **(we treat it as free; the Usage
+page in the Console shows it if not)**. On this GET, a 400 can only be about the key itself (an
+organization-scoped key without `anthropic-workspace-id`, an organization on hold, a Claude Code
+workspace key whose creator left), so **`testKey` maps 400 to `auth` (ours)**; 401/403 → `auth`;
+everything else as in the table.
+
+**Timeout (ours).** The docs give no per-request limit for a non-streaming request (the SDKs default
+to 10 minutes). We use a whole-request deadline from JS clamped to **5–30 s, default 15 s**
+(`max_tokens` 2048 at `effort: "low"`); past it the request is cancelled and JS gets `timeout`.
+Retries are the TS adapter's decision, never automatic in Swift.
+
+**Network path (ours, platform behaviour).** The request is made by the app process with
+`URLSession`, not by the WKWebView page, so the page's Content-Security-Policy (`connect-src`) does
+not apply to it and stays unchanged; the web bundle never gets `api.anthropic.com`. `URLSession`
+sends no `Origin` header, so the API's browser-only 401 ("CORS requests are not allowed for this
+Organization") can't happen. We map `URLError` codes (above) instead of watching the network with
+`NWPathMonitor`: the error is the truth for this one request, and the TS side already asks
+`navigator.onLine` before sending. The session is ephemeral (no cookies, no URL cache, no
+credential store), **redirects are refused**, and only `https://api.anthropic.com` with the paths
+`/v1/messages` (POST) and `/v1/models` (GET) can be requested. Responses over **64 KB** are
+dropped as `other` (ours; a 2048-token reply is far smaller).
 
 **Models** (exact ids, no date suffix; USD per million tokens, input / output / cache read / cache
 write 5 min; checked 2026-12-01):
@@ -1013,6 +1088,14 @@ instructions block stable and first, put the **one breakpoint on the instruction
 daily context (a separate system block after it) and the messages after the breakpoint. Read
 `cache_read_input_tokens` to confirm it hits.
 
+**What Anthropic keeps (for the About copy, task 16).** Anthropic's commercial retention policy:
+API inputs and outputs are deleted on Anthropic's back end **within 30 days**; longer only for
+services you control (e.g. the Files API, which we don't use), an agreement, to enforce the Usage
+Policy (flagged content: up to 2 years) or by law. The API docs: "Retained data is never used for
+model training without your express permission." Haiku 5.5, Sonnet 5.5 and Opus 5.5 are not
+"Covered Models" (those are the Fable and Mythos models, which require 30-day retention). Prompt
+caching keeps no prompts or outputs, only short-lived cache data in memory for the cache TTL.
+
 **Keychain item for the key:**
 
 ```swift
@@ -1023,11 +1106,46 @@ kSecAttrAccessible:       kSecAttrAccessibleWhenUnlockedThisDeviceOnly   // not 
 kSecAttrSynchronizable:   false                                           // never iCloud Keychain
 ```
 
-Save, replace (`SecItemDelete` + `SecItemAdd`, or `SecItemUpdate`), delete and a `hasKey` check are
-the only JS calls; none returns the key. Before saving, check the shape: starts with `sk-ant-`, no
-whitespace or control characters, 20 to 300 characters long (our own sanity bounds, not an Anthropic
-format guarantee; the real key length is TBD — check docs). A wrong but well-shaped key shows up as
-`auth` on the first call.
+Save (delete + add), delete and a `hasKey` check (attributes only; the saved time is the item's
+modification date) are the only JS calls; none returns the key. Before saving, check the shape:
+starts with `sk-ant-`, printable ASCII only (no whitespace or control characters), **20 to 300
+characters (ours)**. The docs show keys only as `sk-ant-…` and state no length or further format,
+so these bounds are our own sanity check, not an Anthropic guarantee. A wrong but well-shaped key
+shows up as `auth` on Test key or the first call.
+
+**Debug builds and logs.** Capacitor with `ios.loggingBehavior: 'debug'` logs every plugin call's
+options to the Web Inspector console and the first 256 characters of every result to the Xcode
+console in Debug builds. `src/native/claude.ts` turns Capacitor's JS logging off while it hands
+`setKey` and `send` to native, and the plugin turns native logging off while it resolves `send`, so
+neither the key nor the prompt / reply land in those logs. Release builds log nothing either way.
 
 **Public repo.** Tests, fixtures, screenshots and docs only ever use fake keys such as
 `sk-ant-test-0000000000000000`. Never paste a real key into a file, a log line, a test or an issue.
+
+### Developer notes (GymClaude)
+
+GymClaude plugin unit tests (key shape, Keychain item attributes, the fixed URLs and headers, the
+key only in the header, the beta header only with the flag, status / `URLError` mapping, the
+timeout clamp, error-body sanitizing, no request without a key; fake Keychain and fake transport,
+no network, no real key):
+
+```
+cd ios/App/App/Plugins/GymClaude/GymClaudeCore
+xcodebuild -scheme GymClaudeCore -destination 'platform=iOS Simulator,name=iPhone 17e' \
+  -derivedDataPath ../../../../../DerivedData/gymclaude-core test
+# or on the Mac itself: swift test
+```
+
+### Sources (checked 2026-12-01)
+
+- https://platform.claude.com/docs/en/api/errors
+- https://platform.claude.com/docs/en/api/rate-limits
+- https://platform.claude.com/docs/en/api/models/list
+- https://platform.claude.com/docs/en/manage-claude/api-keys
+- https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use
+- https://platform.claude.com/docs/en/build-with-claude/structured-outputs (JSON Schema limitations)
+- https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback
+- https://platform.claude.com/docs/en/manage-claude/api-and-data-retention
+- https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data
+- Capacitor 8.6.2 sources in `node_modules/@capacitor/ios` (`CapacitorBridge.toJs`, `CAPLog`,
+  `native-bridge.js` call logging)

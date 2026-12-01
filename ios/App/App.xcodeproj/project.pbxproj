@@ -30,6 +30,8 @@
 		F1A7C4000000000000000002 /* IdleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000012 /* IdleView.swift */; };
 		F1A7C4000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000013 /* Assets.xcassets */; };
 		F1A7C4000000000000000004 /* GymWatch Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = F1A7C4000000000000000010 /* GymWatch Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C1A0DE000000000000000002 /* GymClaudePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0DE000000000000000012 /* GymClaudePlugin.swift */; };
+		C1A0DE000000000000000003 /* GymClaudeCore in Frameworks */ = {isa = PBXBuildFile; productRef = C1A0DE000000000000000023 /* GymClaudeCore */; };
 		A7B88E000000000000000002 /* GymWatchPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B88E000000000000000012 /* GymWatchPlugin.swift */; };
 		A7B88E000000000000000003 /* GymWatchBridgeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A7B88E000000000000000023 /* GymWatchBridgeCore */; };
 		A7B88E000000000000000004 /* GymWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B88E000000000000000013 /* GymWatchLink.swift */; };
@@ -99,6 +101,7 @@
 		F1A7C4000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F1A7C4000000000000000015 /* GymWatch Watch App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "GymWatch Watch App.entitlements"; sourceTree = "<group>"; };
 		F1A7C4000000000000000016 /* SigningWatch.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SigningWatch.xcconfig; sourceTree = SOURCE_ROOT; };
+		C1A0DE000000000000000012 /* GymClaudePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymClaudePlugin.swift; sourceTree = "<group>"; };
 		A7B88E000000000000000012 /* GymWatchPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymWatchPlugin.swift; sourceTree = "<group>"; };
 		A7B88E000000000000000013 /* GymWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GymWatchLink.swift; sourceTree = "<group>"; };
 		F1A7C4000000000000000017 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
@@ -126,6 +129,7 @@
 				D3C33E000000000000000003 /* GymBrainCore in Frameworks */,
 				E4D44E000000000000000003 /* GymHeadMotionCore in Frameworks */,
 				A7B88E000000000000000003 /* GymWatchBridgeCore in Frameworks */,
+				C1A0DE000000000000000003 /* GymClaudeCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -186,6 +190,7 @@
 				B1A11E000000000000000014 /* GymHealth */,
 				C2B22E000000000000000014 /* GymSpeech */,
 				D3C33E000000000000000014 /* GymBrain */,
+				C1A0DE000000000000000014 /* GymClaude */,
 				E4D44E000000000000000014 /* GymHeadMotion */,
 				A7B88E000000000000000014 /* GymWatch */,
 			);
@@ -215,6 +220,14 @@
 				D3C33E000000000000000012 /* GymBrainPlugin.swift */,
 			);
 			path = GymBrain;
+			sourceTree = "<group>";
+		};
+		C1A0DE000000000000000014 /* GymClaude */ = {
+			isa = PBXGroup;
+			children = (
+				C1A0DE000000000000000012 /* GymClaudePlugin.swift */,
+			);
+			path = GymClaude;
 			sourceTree = "<group>";
 		};
 		E4D44E000000000000000014 /* GymHeadMotion */ = {
@@ -299,6 +312,7 @@
 				D3C33E000000000000000023 /* GymBrainCore */,
 				E4D44E000000000000000023 /* GymHeadMotionCore */,
 				A7B88E000000000000000023 /* GymWatchBridgeCore */,
+				C1A0DE000000000000000023 /* GymClaudeCore */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -359,6 +373,7 @@
 				D3C33E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymBrain/GymBrainCore" */,
 				E4D44E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymHeadMotion/GymHeadMotionCore" */,
 				A7B88E000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymWatch/GymWatchBridgeCore" */,
+				C1A0DE000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymClaude/GymClaudeCore" */,
 				F1A7C4000000000000000060 /* XCLocalSwiftPackageReference "GymWatch Watch App/GymWatchCore" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
@@ -410,6 +425,7 @@
 				E4D44E000000000000000002 /* GymHeadMotionPlugin.swift in Sources */,
 				A7B88E000000000000000002 /* GymWatchPlugin.swift in Sources */,
 				A7B88E000000000000000004 /* GymWatchLink.swift in Sources */,
+				C1A0DE000000000000000002 /* GymClaudePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -734,6 +750,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "GymWatch Watch App/GymWatchCore";
 		};
+		C1A0DE000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymClaude/GymClaudeCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = App/Plugins/GymClaude/GymClaudeCore;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -771,6 +791,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F1A7C4000000000000000060 /* XCLocalSwiftPackageReference "GymWatch Watch App/GymWatchCore" */;
 			productName = GymWatchCore;
+		};
+		C1A0DE000000000000000023 /* GymClaudeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C1A0DE000000000000000022 /* XCLocalSwiftPackageReference "App/Plugins/GymClaude/GymClaudeCore" */;
+			productName = GymClaudeCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
