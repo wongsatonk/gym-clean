@@ -27,7 +27,8 @@ jobs:
   # The e2e run used to be one 27-minute job: the parallel phase, then the two camera phases one
   # test at a time (playwright.config.ts). Each phase now gets its own runner at the same time, and
   # the parallel phase is sharded, so the wall time is the slowest job instead of the sum. Every
-  # test still runs exactly once: shards 1-4 cover `mobile` + `pwa`, one job for the live camera,
+  # test still runs exactly once: shards 1-6 cover `mobile` + `pwa` (4 → 6 on 2026-12-01: the
+  # slowest of 4 took 9.5 min vs 4.4 for the others; docs/test-timing.md), one job for the live camera,
   # and the wall-clock clip specs (one 20-min job on 2026-11-17) split over 8 runners. `--no-deps`:
   # each runs alone on its own runner, which is what the phase order was protecting.
   # The fake camera video (2 MB MJPEG, made from a committed synthetic clip by ffmpeg) is built once
@@ -60,10 +61,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: parallel-1, args: '--project=mobile --project=pwa --shard=1/4' }
-          - { name: parallel-2, args: '--project=mobile --project=pwa --shard=2/4' }
-          - { name: parallel-3, args: '--project=mobile --project=pwa --shard=3/4' }
-          - { name: parallel-4, args: '--project=mobile --project=pwa --shard=4/4' }
+          - { name: parallel-1, args: '--project=mobile --project=pwa --shard=1/6' }
+          - { name: parallel-2, args: '--project=mobile --project=pwa --shard=2/6' }
+          - { name: parallel-3, args: '--project=mobile --project=pwa --shard=3/6' }
+          - { name: parallel-4, args: '--project=mobile --project=pwa --shard=4/6' }
+          - { name: parallel-5, args: '--project=mobile --project=pwa --shard=5/6' }
+          - { name: parallel-6, args: '--project=mobile --project=pwa --shard=6/6' }
           - { name: person-camera, args: '--project=mobile-person-camera --no-deps' }
           - { name: clips-1, args: '--project=mobile-clips --no-deps --shard=1/8' }
           - { name: clips-2, args: '--project=mobile-clips --no-deps --shard=2/8' }

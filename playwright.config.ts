@@ -18,6 +18,10 @@ const PWA_OUT = 'node_modules/.cache/e2e-pwa-dist'; // ignored by git, eslint an
 // mobile-person-camera alone, then mobile-clips alone (project dependencies, one worker each).
 // A failure in an earlier phase skips the later ones (the run is red either way). To run one of
 // these specs on its own without the phases before it: `npx playwright test <file> --no-deps`.
+// How many clip specs run at once in the mobile-clips phase (default 1, as above). Their fixture
+// clips replay on the wall clock; on a Mac with spare cores E2E_CLIP_WORKERS=3 runs them side by
+// side (measured 2026-12-01: see docs/test-timing.md). CI keeps 1 (2-core runners).
+const CLIP_WORKERS = Math.max(1, Number(process.env.E2E_CLIP_WORKERS ?? 1) || 1);
 const CLIP_SPECS = /(^|\/)(focus-cues|hands-free|hands-free-break|learning|coach-voice)\.spec\.ts/;
 const PERSON_SPECS = /(^|\/)(camera-person|rep-count|devlog-camera|hands-free-live)\.spec\.ts/;
 
@@ -44,8 +48,8 @@ export default defineConfig({
       // Fixture clips counted on the wall clock (CLIP_SPECS): last, alone, one test at a time.
       // CI already runs workers: 1 overall.
       name: 'mobile-clips',
-      // One test at a time (workers: 1); fullyParallel only lets CI shard by test, not by file.
-      workers: 1,
+      // One test at a time by default (CLIP_WORKERS); fullyParallel lets CI shard by test.
+      workers: CLIP_WORKERS,
       fullyParallel: true,
       dependencies: ['mobile-person-camera'],
       testMatch: CLIP_SPECS,

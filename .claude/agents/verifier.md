@@ -12,8 +12,9 @@ under `test-results/`.
 1. Read the milestone's acceptance criteria in `docs/SPEC.md` and the tasks in `docs/PROGRESS.md`.
 2. Run, and keep the summaries:
    - `npm run check` (typecheck + lint + Vitest; note file/test counts)
-   - `npm run e2e` **once** (the only full run in a milestone; ~20 min, so nothing else runs
-     in the checkout meanwhile). Re-check failures with `npm run e2e:failed`, not a second full
+   - `E2E_CLIP_WORKERS=4 npm run e2e` **once** (the only full run in a milestone; ~10 min on
+     the Mac with 4 clip specs side by side, docs/test-timing.md; nothing else runs in the
+     checkout or on the machine meanwhile). Re-check failures with `npm run e2e:failed`, not a second full
      run. Never leave a background wait behind: any loop that waits for a phase has a time limit
      (30 min) and is stopped before you report. Then `npx playwright test <new specs> --repeat-each=5` (add `--no-deps` for camera/clip
      specs) as the flakiness check.
