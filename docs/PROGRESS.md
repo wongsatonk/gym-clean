@@ -1524,7 +1524,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Files: package.json (`version`), via `scripts/sync-ios-version.mjs` for iOS + watch targets.
   - Done when: `npm run build` shows 1.19.0; the sync script reports 1.19.0.
   - Deps: 8.
-- [x] 19. [main] Wiring. (done 2026-12-01: 1290cdd, 67f3dfb, 8d72538; simulator no-key check passed in task 21)
+- [ ] 19. [main] Wiring.
   - Files: src/ui/app.ts, src/main.ts.
   - Arm switch → `recorder.arm` on the pose stream; rep events → `repWindow` → last-rep / best-form candidates; SET_DONE + bests → `decideSet`; effort Hard on Rest → re-decide; "Save last rep" → manual; kept → `exportClip` during rest → store (Dexie or native backend) → Summary count; next set / Finish / hidden → drop candidates + cancel export; `purgeExpired` on launch and on opening Clips; routes `clips`, `clip`, `settings/clips`; share via the M13 share helper with the MP4 file.
   - Done when: `npm run check`; manual 390×844 run with the fake camera: arm → reps → a clip appears on Clips and plays; disarmed run creates nothing.
