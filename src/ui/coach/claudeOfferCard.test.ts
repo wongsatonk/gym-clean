@@ -219,18 +219,6 @@ describe('chat: the Claude card slot under a coach reply', () => {
     expect(log).toEqual(['claudeSetUp', 'claudeDismiss']);
   });
 
-  it('until task 19: the deprecated onClaudeWanted still answers Set up when onClaudeSetUp is missing', () => {
-    const log: string[] = [];
-    const root = asFake(
-      chat(
-        { messages: THREAD, variant: 'tab', claudeOffer: { messageId: 2 } },
-        actions(log, { onClaudeSetUp: undefined, onClaudeWanted: () => log.push('wanted') }),
-      ),
-    );
-    one(root, 'data-claude-offer-setup').click();
-    expect(log).toEqual(['wanted']);
-  });
-
   it('no slot without the prop, both callbacks, a coach message with that id, or in the sheet', () => {
     const none = (root: HTMLElement) => expect(offerIn(asFake(root))).toEqual([]);
     const log: string[] = [];

@@ -247,11 +247,6 @@ export type ChatActions = {
   onInputFocus?: (() => void) | undefined;
   /** M12 slice 3 task 15b: the Claude card's "Set up Claude coach" (main opens `settings/claude`). */
   onClaudeSetUp?: (() => void) | undefined;
-  /**
-   * @deprecated 1.16.0's "Tell me when it's ready". Kept only so app.ts compiles until task 19
-   * wires `onClaudeSetUp`; used when `onClaudeSetUp` is missing. Main deletes it in task 19.
-   */
-  onClaudeWanted?: (() => void) | undefined;
   /** M13c: the Claude card's "Not now" (main: saves the shown date, drops `claudeOffer`). */
   onClaudeDismiss?: (() => void) | undefined;
   /**
@@ -688,7 +683,7 @@ export function chat(p: ChatProps, a: ChatActions): HTMLElement {
   const waiting = awaitingAnswer(p.messages);
   const quiet = red || waiting;
   const undoable = p.undoable ? new Set(p.undoable) : null;
-  const onClaudeSetUp = a.onClaudeSetUp ?? a.onClaudeWanted;
+  const onClaudeSetUp = a.onClaudeSetUp;
   const onClaudeDismiss = a.onClaudeDismiss;
   const claudeFor =
     !sheet && !red && p.claudeOffer && onClaudeSetUp && onClaudeDismiss
