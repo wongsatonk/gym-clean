@@ -4,7 +4,8 @@
   Static on purpose: no script, no tracker, no request to any other server. Every path is
   relative so it works under /<repo>/welcome/. The service worker leaves /welcome/ alone
   (vite.config.ts navigateFallbackDenylist). The privacy promise repeats
-  src/ui/screens/about.ts (PRIVACY_POINTS, PRIVACY_EXCEPTION): change both together.
+  src/ui/screens/about.ts (PRIVACY_POINTS, PRIVACY_EXCEPTION, PRIVACY_CLAUDE_EXCEPTION): change
+  both together (about.test.ts and e2e/landing.spec.ts compare them).
 -->
 <html lang="en">
   <head>
@@ -98,18 +99,26 @@
           <li>Camera: reps are counted on the phone. No video is saved or sent.</li>
           <li>Your workouts, food and body numbers are stored only on your phone.</li>
           <li>
-            Coach chat stays on your phone. Speech is turned into text on the phone and the audio is
-            never stored.
+            Coach chat stays on your phone unless you turn on Claude coach. Speech is turned into
+            text on the phone and the audio is never stored.
           </li>
           <li>Apple Health (iPhone app) is read-only and stays on your phone.</li>
           <li>No account, no ads, no tracking. Backups are files you save yourself.</li>
         </ul>
         <div class="exception">
-          <h3 class="exception-head">The one exception</h3>
+          <h3 class="exception-head">Two exceptions, both off until you turn them on</h3>
           <p>
             Barcode lookup (Settings, Nutrition) is off until you turn it on. Then it sends only the
             barcode number to Open Food Facts to find the food, and only for a barcode not already
             in My foods. Nothing else goes with it.
+          </p>
+          <p>
+            Claude coach (Settings &gt; Coach, iPhone app) uses your own Anthropic key, kept in the
+            iPhone Keychain. When on, it sends your chat messages, your plan and workout numbers,
+            your goal type and lift goals, and your food totals for the day to Anthropic to answer.
+            Never Health data, body numbers, measurements, photos, check-ins, how you feel today,
+            notes, your goal in your own words, heart rate, head movement, video or the developer
+            log.
           </p>
         </div>
         <p class="page-note">This page has no scripts and loads nothing from other sites.</p>

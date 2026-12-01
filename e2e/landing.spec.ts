@@ -25,19 +25,29 @@ test.use({
 });
 
 /** The About screen's privacy copy, read from its source (about.ts imports CSS, so not imported). */
-function aboutPrivacy(): { points: string[]; exception: string; medical: string } {
+function aboutPrivacy(): {
+  points: string[];
+  head: string;
+  exception: string;
+  claude: string;
+  medical: string;
+} {
   const src = readFileSync('src/ui/screens/about.ts', 'utf8');
   const strings = (block: string): string[] =>
     [...block.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => (m[1] ?? '').replace(/\\'/g, "'"));
   const points = strings(/PRIVACY_POINTS[^=]*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '');
   const exception = strings(/PRIVACY_EXCEPTION\s*=\s*([\s\S]*?);/.exec(src)?.[1] ?? '').join('');
+  const head = strings(/PRIVACY_EXCEPTION_HEAD\s*=\s*([\s\S]*?);/.exec(src)?.[1] ?? '').join('');
+  const claude = strings(/PRIVACY_CLAUDE_EXCEPTION\s*=\s*([\s\S]*?);/.exec(src)?.[1] ?? '').join(
+    '',
+  );
   const medical = strings(/ABOUT_MEDICAL\s*=\s*([^;]*);/.exec(src)?.[1] ?? '').join('');
-  return { points, exception, medical };
+  return { points, head, exception, claude, medical };
 }
 
 /** In-app "this phone" / "stays here" read as "your phone" on a page seen from a laptop. */
 const forLanding = (s: string): string =>
-  s.replaceAll('this phone', 'your phone').replace('stays here.', 'stays on your phone.');
+  s.replaceAll('this phone', 'your phone').replace('stays here', 'stays on your phone');
 
 function trackRequests(page: Page): Request[] {
   const requests: Request[] = [];
@@ -89,8 +99,11 @@ test('landing page: static, no script, own files only, readable at 390', async (
   const about = aboutPrivacy();
   expect(about.points.length).toBeGreaterThanOrEqual(5);
   await expect(page.locator('.privacy .points li')).toHaveText(about.points.map(forLanding));
-  await expect(page.locator('.exception-head')).toHaveText('The one exception');
-  await expect(page.locator('.exception p')).toHaveText(about.exception);
+  // M12 slice 3 task 16: two exceptions (barcode, Claude coach), word for word as About.
+  expect(about.head).toBe('Two exceptions, both off until you turn them on');
+  expect(about.claude).toContain('Claude coach');
+  await expect(page.locator('.exception-head')).toHaveText(about.head);
+  await expect(page.locator('.exception p')).toHaveText([about.exception, about.claude]);
   await expect(page.locator('.medical')).toHaveText(about.medical);
 
   // "Open the app" goes to the app next to it (relative, works under /<repo>/).

@@ -1,10 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_NAME, APP_TAGLINE } from '../../core/brand';
+import { CLAUDE_NEVER_SENDS, CLAUDE_SENDS } from '../../core/trainer/claude/sends';
 import { checkCopy } from '../../core/trainer/replies';
 import { CREDIT } from '../../core/version';
 import {
   ABOUT_MEDICAL,
+  CLAUDE_NEVER_WORDS,
+  CLAUDE_SEND_WORDS,
+  PRIVACY_CLAUDE_EXCEPTION,
   PRIVACY_EXCEPTION,
+  PRIVACY_EXCEPTION_HEAD,
   PRIVACY_POINTS,
   PRIVACY_TITLE,
   aboutCopy,
@@ -56,6 +62,65 @@ describe('aboutScreen', () => {
     expect(ex).toContain('off');
     expect(ex).toContain('only the barcode number');
     expect(ex).toContain('open food facts');
+  });
+
+  it('lists both exceptions, both off until you turn them on: barcode and Claude coach', () => {
+    const { el } = render();
+    expect(PRIVACY_EXCEPTION_HEAD).toBe('Two exceptions, both off until you turn them on');
+    const box = el.find((e) => e.hasAttribute('data-about-exception'))[0];
+    expect(box?.textContent).toContain(PRIVACY_EXCEPTION_HEAD);
+    const items = el.find((e) => e.hasAttribute('data-about-exception-item'));
+    expect(items.map((i) => i.getAttribute('data-about-exception-item'))).toEqual([
+      'barcode',
+      'claude',
+    ]);
+    expect(items[0]?.textContent).toBe(PRIVACY_EXCEPTION);
+    expect(items[1]?.textContent).toBe(PRIVACY_CLAUDE_EXCEPTION);
+    const c = PRIVACY_CLAUDE_EXCEPTION.toLowerCase();
+    for (const w of ['claude coach', 'your own anthropic key', 'iphone app', 'when on', 'never']) {
+      expect(c).toContain(w);
+    }
+    // The chat point no longer promises more than is true when Claude is on.
+    expect(PRIVACY_POINTS.join(' ')).toContain('unless you turn on Claude coach');
+  });
+
+  it('the Claude line names every CLAUDE_SENDS and CLAUDE_NEVER_SENDS group', () => {
+    for (const s of CLAUDE_SENDS) {
+      const w = CLAUDE_SEND_WORDS[s.id];
+      expect(w, s.id).toBeTruthy();
+      expect(PRIVACY_CLAUDE_EXCEPTION, s.id).toContain(w);
+    }
+    for (const n of CLAUDE_NEVER_SENDS) {
+      const w = CLAUDE_NEVER_WORDS[n.id];
+      expect(w, n.id).toBeTruthy();
+      expect(PRIVACY_CLAUDE_EXCEPTION, n.id).toContain(w);
+    }
+    // Every never-sent word sits after "Never" (in the never part), none in the sends part.
+    const [sends, never] = PRIVACY_CLAUDE_EXCEPTION.split(' Never ');
+    expect(never).toBeTruthy();
+    for (const n of CLAUDE_NEVER_SENDS) {
+      if (n.id === 'key') continue; // its words are in the first sentence (the Keychain)
+      expect(never, n.id).toContain(CLAUDE_NEVER_WORDS[n.id]);
+    }
+    for (const id of Object.keys(CLAUDE_SEND_WORDS)) {
+      expect(sends, id).toContain(CLAUDE_SEND_WORDS[id]);
+    }
+  });
+
+  it('the landing page (public/welcome/index.html) repeats both exception lines', () => {
+    const html = readFileSync('public/welcome/index.html', 'utf8');
+    const text = html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ');
+    expect(text).toContain(PRIVACY_EXCEPTION_HEAD);
+    expect(text).toContain(PRIVACY_EXCEPTION);
+    expect(text).toContain(PRIVACY_CLAUDE_EXCEPTION);
+    // Static: still no script and the page's own CSP blocks every request.
+    expect(html).not.toMatch(/<script/i);
+    expect(html).toContain("connect-src 'none'");
   });
 
   it('"Open-source credits" opens the Licenses screen; Back goes back', () => {

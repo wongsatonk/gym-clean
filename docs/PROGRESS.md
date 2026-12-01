@@ -595,7 +595,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Files: src/ui/screens/settingsIndex.ts(+test) (new item "Claude coach" → `settings/claude`, iPhone app only; the `claude` keyword moves there from `coach`), src/ui/screens/selfCheck.ts(+test), src/ui/selfCheckRuns.ts(+test) (a row "Claude coach": Off / On, key saved / On, no key; Off and On + key count as ready; reads `hasKey` only, **never calls Test key** — Self-check makes no network request).
   - Done when: render/unit tests for each row state + search hit; a 390×844 Self-check screenshot.
   - Deps: 3.
-- [ ] 15. [ui-engineer] Chat: Claude badge, notes, Ask Claude instead.
+- [x] 15. [ui-engineer] (done 2026-12-01) Chat: Claude badge, notes, Ask Claude instead.
   - Files: src/ui/coach/chat.ts(+test), src/ui/coach/chat.css.
   - Source badge "Claude" (text, not colour alone); the Claude notes as the existing muted system line; an **Ask Claude instead** button (≥ 56px, round button + word) under an Apple / quick-replies answer to free text when props say Claude is available (never under a red flag, never in the Pause sheet / mid-workout); "Thinking…" unchanged (no streaming).
   - Done when: render tests + 390×844 screenshots (a Claude reply with badge, a fallback note, Ask Claude instead).
@@ -605,7 +605,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - The card's primary button becomes **Set up Claude coach** (`CLAUDE_OFFER.setUp`, task 4b) → callback `onClaudeSetUp` (main opens `settings/claude`); `onClaudeWanted` goes; Not now unchanged; hooks `[data-claude-offer-setup]` (replaces `-wanted`); the card's import-graph test (no network) stays.
   - Done when: render tests + a 390×844 screenshot of the card.
   - Deps: 4b, 15.
-- [ ] 16. [ui-engineer] Privacy copy everywhere it's promised.
+- [x] 16. [ui-engineer] (done 2026-12-01) Privacy copy everywhere it's promised.
   - Files: src/ui/screens/about.ts(+test), public/welcome/index.html. (The first-run line "Everything stays on this phone." in src/data/onboarding.ts stays: planner call, both exceptions are off until switched on and explained at the switch.)
   - About: `PRIVACY_EXCEPTION_HEAD` "The one exception" → two exceptions, both off until you turn them on: the barcode lookup (as now) and "Claude coach (Settings > Coach) uses your own Anthropic key. When on, it sends your chat messages, your plan and workout numbers and today's food totals to Anthropic to answer. Never Health data, body numbers, photos, check-ins, notes, heart rate, head movement or video." (groups from `CLAUDE_SENDS` / `CLAUDE_NEVER_SENDS`), plus what Anthropic's docs say about retention (task 1 (d)) if it fits one line. Landing page: the same two lines, static text (its own CSP untouched).
   - Done when: about.test asserts both exceptions and that the Claude line names every `CLAUDE_NEVER_SENDS` group; a test reads `public/welcome/index.html` and finds the same Claude line; landing page screenshot; `checkCopy` passes.

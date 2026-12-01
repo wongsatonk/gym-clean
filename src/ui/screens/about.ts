@@ -1,7 +1,7 @@
 // M13 task 14: Settings → About (route 'settings/about', Pro mood). Pure render: props in,
 // element out. The lockup with the tagline, the version line (`versionLine(owner)`, passed in by
 // main), the Owner tools switch (task 15, src/ui/ownerUnlock.ts, only when `onOwnerChange` is
-// set), the privacy promise with its one opt-in exception, "Coaching, not medical advice.", the
+// set), the privacy promise with its two opt-in exceptions, "Coaching, not medical advice.", the
 // "Open-source credits" row (→ Licenses) and the credit line. In-app only: no links out.
 //
 // The privacy promise is checked against the code (2026-11-17): the only request the app makes to
@@ -9,6 +9,11 @@
 // for a barcode not already in My foods, a plain GET with the barcode number in the URL and
 // nothing else (no cookies, no referrer). Speech is turned into text on the phone
 // (GymSpeechEngine, on-device SpeechTranscriber). Add any new exception here when one ships.
+// M12 slice 3 task 16: the second exception, the opt-in Claude coach (iPhone app, your own
+// Anthropic key, off until you turn it on). Its line names every group of `CLAUDE_SENDS` and
+// `CLAUDE_NEVER_SENDS` (src/core/trainer/claude/sends.ts; `CLAUDE_SEND_WORDS` /
+// `CLAUDE_NEVER_WORDS` map each id to the words that cover it, tested). public/welcome/index.html
+// repeats both lines word for word (e2e/landing.spec.ts and about.test.ts read it).
 //
 // e2e hooks: `main[data-screen="about"]`, `[data-about-version]`, `[data-about-privacy]`,
 // `[data-about-medical]`, `[data-about-licenses]`, `[data-about-credit]`, plus ownerUnlock's.
@@ -26,14 +31,46 @@ export const PRIVACY_TITLE = 'Everything stays on this phone';
 export const PRIVACY_POINTS: readonly string[] = [
   'Camera: reps are counted on the phone. No video is saved or sent.',
   'Your workouts, food and body numbers are stored only on this phone.',
-  'Coach chat stays here. Speech is turned into text on the phone and the audio is never stored.',
+  'Coach chat stays here unless you turn on Claude coach. Speech is turned into text on the phone and the audio is never stored.',
   'Apple Health (iPhone app) is read-only and stays on this phone.',
   'No account, no ads, no tracking. Backups are files you save yourself.',
 ];
 
-export const PRIVACY_EXCEPTION_HEAD = 'The one exception';
+export const PRIVACY_EXCEPTION_HEAD = 'Two exceptions, both off until you turn them on';
 export const PRIVACY_EXCEPTION =
   'Barcode lookup (Settings, Nutrition) is off until you turn it on. Then it sends only the barcode number to Open Food Facts to find the food, and only for a barcode not already in My foods. Nothing else goes with it.';
+// No apostrophes: e2e/landing.spec.ts reads these single-quoted literals from this file.
+export const PRIVACY_CLAUDE_EXCEPTION =
+  'Claude coach (Settings > Coach, iPhone app) uses your own Anthropic key, kept in the iPhone Keychain. When on, it sends your chat messages, your plan and workout numbers, your goal type and lift goals, and your food totals for the day to Anthropic to answer. Never Health data, body numbers, measurements, photos, check-ins, how you feel today, notes, your goal in your own words, heart rate, head movement, video or the developer log.';
+
+/** Words in `PRIVACY_CLAUDE_EXCEPTION` that cover each `CLAUDE_SENDS` id (tested). */
+export const CLAUDE_SEND_WORDS: Readonly<Record<string, string>> = {
+  messages: 'chat messages',
+  plan: 'plan',
+  planChanges: 'plan',
+  topSets: 'workout numbers',
+  scores: 'workout numbers',
+  food: 'food totals',
+  goals: 'goal type and lift goals',
+  lookups: 'workout numbers',
+};
+
+/** Words in `PRIVACY_CLAUDE_EXCEPTION` that cover each `CLAUDE_NEVER_SENDS` id (tested). */
+export const CLAUDE_NEVER_WORDS: Readonly<Record<string, string>> = {
+  health: 'Health data',
+  body: 'body numbers',
+  measurements: 'measurements',
+  photos: 'photos',
+  checkIns: 'check-ins',
+  dayFeel: 'how you feel today',
+  notes: 'notes',
+  goalWords: 'your goal in your own words',
+  camera: 'video',
+  heartRate: 'heart rate',
+  headMotion: 'head movement',
+  devlog: 'the developer log',
+  key: 'kept in the iPhone Keychain',
+};
 
 export const ABOUT_MEDICAL = 'Coaching, not medical advice.';
 export const CREDITS_LABEL = 'Open-source credits';
@@ -46,6 +83,7 @@ export function aboutCopy(): string[] {
     ...PRIVACY_POINTS,
     PRIVACY_EXCEPTION_HEAD,
     PRIVACY_EXCEPTION,
+    PRIVACY_CLAUDE_EXCEPTION,
     ABOUT_MEDICAL,
     CREDITS_LABEL,
     'Libraries, data and fonts this app is built with.',
@@ -95,7 +133,20 @@ export function aboutScreen(p: AboutProps, a: AboutActions): HTMLElement {
       'div',
       { class: 'about-exception', 'data-about-exception': true },
       h('p', { class: 'about-exception-head' }, PRIVACY_EXCEPTION_HEAD),
-      h('p', { class: 'about-exception-text' }, PRIVACY_EXCEPTION),
+      h(
+        'ul',
+        { class: 'about-exception-list' },
+        h(
+          'li',
+          { class: 'about-exception-text', 'data-about-exception-item': 'barcode' },
+          PRIVACY_EXCEPTION,
+        ),
+        h(
+          'li',
+          { class: 'about-exception-text', 'data-about-exception-item': 'claude' },
+          PRIVACY_CLAUDE_EXCEPTION,
+        ),
+      ),
     ),
   );
 

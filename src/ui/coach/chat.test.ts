@@ -10,6 +10,9 @@ import {
   EMPTY_LINE,
   LISTENING_PLACEHOLDER,
   THINKING_LABEL,
+  ASK_CLAUDE_LABEL,
+  CLAUDE_PRIVACY_LINE,
+  askClaudeFor,
   sourceBadge,
   updateChatMic,
   resetChatDrafts,
@@ -807,7 +810,7 @@ describe('chat: source badge (slice 2)', () => {
     expect(sourceBadge('apple')).toBe('On-device AI');
     expect(sourceBadge('rules')).toBe('Quick replies');
     expect(sourceBadge('chip')).toBe('Quick replies');
-    expect(sourceBadge('claude')).toBeNull();
+    expect(sourceBadge('claude')).toBe('Claude');
   });
 
   it('with showSource: under coach bubbles only, as text with a screen-reader lead-in', () => {
@@ -849,6 +852,163 @@ describe('chat: source badge (slice 2)', () => {
       'chat-source',
       'chat-note',
     ]);
+  });
+});
+
+describe('chat: Claude (slice 3 task 15)', () => {
+  const typed = (text: string, extra: Partial<ChatMessage> = {}) =>
+    msg('user', text, { source: 'rules', ...extra });
+
+  it('a Claude reply carries the word "Claude" (not colour alone), with the sr lead-in', () => {
+    const { el } = mount({
+      showSource: true,
+      messages: [
+        typed('How should I warm up for squats?'),
+        msg('coach', 'Two light sets first, then build up.', { source: 'claude' }),
+      ],
+    });
+    const badge = one(el, 'data-chat-source', 'claude');
+    expect(badge.textContent).toBe('Answered by Claude');
+    expect(badge.oneByClass('sr-only').textContent).toBe('Answered by ');
+  });
+
+  it("Claude's fallback note is the muted system line under the phone's answer", () => {
+    const note = 'No internet, so On-device AI answered.';
+    const { el } = mount({
+      showSource: true,
+      messages: [
+        typed('Plan my week'),
+        msg('coach', 'Here is your week.', { source: 'apple', note }),
+      ],
+    });
+    const item = el.oneByClass('chat-item-coach');
+    const line = one(el, 'data-chat-note');
+    expect(line.tag).toBe('p');
+    expect(line.getAttribute('role')).toBe('note');
+    expect(line.classes).toContain('chat-note');
+    expect(line.textContent).toBe(note);
+    expect(item.children.map((c) => c.classes[0])).toEqual(['cs-msg', 'chat-source', 'chat-note']);
+    expect(one(el, 'data-chat-source').textContent).toBe('Answered by On-device AI');
+  });
+
+  describe('askClaudeFor', () => {
+    const tab = { variant: 'tab' as const };
+    it('the newest On-device AI or quick-replies answer to typed text', () => {
+      const a = msg('coach', 'Moved.', { source: 'apple' });
+      expect(askClaudeFor([typed('Move legs to Friday'), a], tab)).toBe(a.id);
+      const r = msg('coach', 'Moved.', { source: 'rules' });
+      expect(askClaudeFor([typed('Move legs to Friday'), r], tab)).toBe(r.id);
+      // Said with the mic counts as asked in words.
+      const v = msg('coach', 'Done.', { source: 'apple' });
+      expect(askClaudeFor([typed('Lighter today', { viaMic: true }), v], tab)).toBe(v.id);
+      // A proposal or food card from the phone can still be asked again.
+      const p = msg('coach', 'How about this?', { source: 'rules', card: proposalCard('pending') });
+      expect(askClaudeFor([typed('Move legs'), p], tab)).toBe(p.id);
+    });
+
+    it('never under Claude, a chip answer, a red flag, a check-in or recap, mid-workout, the sheet or while thinking', () => {
+      const q = typed('Why is my bench stuck?');
+      expect(askClaudeFor([q, msg('coach', 'x', { source: 'claude' })], tab)).toBeUndefined();
+      expect(
+        askClaudeFor([msg('user', 'Not today'), msg('coach', 'x', { source: 'rules' })], tab),
+      ).toBeUndefined();
+      expect(
+        askClaudeFor([q, msg('coach', RED, { source: 'rules', card: { kind: 'redFlag' } })], tab),
+      ).toBeUndefined();
+      expect(
+        askClaudeFor(
+          [
+            q,
+            msg('coach', 'x', {
+              source: 'rules',
+              card: { kind: 'checkIn', weekStart: '2026-11-16', status: 'pending' },
+            }),
+          ],
+          tab,
+        ),
+      ).toBeUndefined();
+      const w = [
+        typed('swap this', { phase: 'workout' }),
+        msg('coach', 'x', { source: 'apple', phase: 'workout' }),
+      ];
+      expect(askClaudeFor(w, tab)).toBeUndefined();
+      const ok = [q, msg('coach', 'x', { source: 'apple' })];
+      expect(askClaudeFor(ok, { variant: 'sheet' })).toBeUndefined();
+      expect(askClaudeFor(ok, { variant: 'tab', typing: true })).toBeUndefined();
+      // Not the newest any more, or no saved id yet.
+      expect(askClaudeFor([...ok, typed('and?')], tab)).toBeUndefined();
+      const noId: ChatMessage = msg('coach', 'x', { source: 'apple' });
+      delete noId.id;
+      expect(askClaudeFor([q, noId], tab)).toBeUndefined();
+      expect(askClaudeFor([msg('coach', 'x', { source: 'apple' })], tab)).toBeUndefined();
+    });
+  });
+
+  it('Ask Claude instead: a 56px round button with its word, under the answer; tap → onAskClaude(id)', () => {
+    const asked: number[] = [];
+    const reply = msg('coach', 'I can help with: moving a day.', { source: 'apple' });
+    const { el } = mount(
+      {
+        claudeAvailable: true,
+        showSource: true,
+        messages: [typed('Can I train twice today?'), reply],
+      },
+      { onAskClaude: (id) => asked.push(id) },
+    );
+    const b = one(el, 'data-ask-claude');
+    expect(b.tag).toBe('button');
+    expect(b.textContent.trim()).toBe(ASK_CLAUDE_LABEL);
+    expect(b.getAttribute('data-icon-btn')).not.toBeNull();
+    expect(b.getAttribute('data-variant')).toBe('secondary'); // 56px circle (--tap-min)
+    expect(b.getAttribute('data-label-at')).toBe('beside');
+    expect(b.classes).toContain('chat-ask-claude');
+    // Inside the answer's item, after the bubble and badge.
+    const item = el.oneByClass('chat-item-coach');
+    expect(item.children.at(-1)).toBe(b);
+    b.click();
+    expect(asked).toEqual([reply.id]);
+  });
+
+  it('no Ask Claude instead without claudeAvailable, without the callback, in the sheet, or under a red flag', () => {
+    const ms = [typed('Can I train twice today?'), msg('coach', 'Maybe.', { source: 'apple' })];
+    const cb = { onAskClaude: () => {} };
+    expect(attr(mount({ messages: ms }, cb).el, 'data-ask-claude')).toHaveLength(0);
+    expect(attr(mount({ messages: ms, claudeAvailable: true }).el, 'data-ask-claude')).toHaveLength(
+      0,
+    );
+    expect(
+      attr(
+        mount({ messages: ms, claudeAvailable: true, variant: 'sheet' }, cb).el,
+        'data-ask-claude',
+      ),
+    ).toHaveLength(0);
+    const red = [
+      typed('My chest hurts'),
+      msg('coach', RED, { source: 'rules', card: { kind: 'redFlag' } }),
+    ];
+    expect(
+      attr(mount({ messages: red, claudeAvailable: true }, cb).el, 'data-ask-claude'),
+    ).toHaveLength(0);
+    expect(
+      attr(mount({ messages: ms, claudeAvailable: true, typing: true }, cb).el, 'data-ask-claude'),
+    ).toHaveLength(0);
+  });
+
+  it('the dock privacy line tells the truth when Claude is on', () => {
+    const off = mount({ messages: [] }).el;
+    expect(one(off, 'data-chat-privacy').getAttribute('data-chat-privacy')).toBe('phone');
+    expect(one(off, 'data-chat-privacy').textContent).toBe(PRIVACY_LINE);
+    const on = mount({ messages: [], claudeOn: true }).el;
+    expect(one(on, 'data-chat-privacy').getAttribute('data-chat-privacy')).toBe('claude');
+    expect(one(on, 'data-chat-privacy').textContent).toBe(CLAUDE_PRIVACY_LINE);
+  });
+
+  it('new copy passes checkCopy, says "you" and is never gendered', async () => {
+    const { checkCopy } = await import('../../core/trainer/replies');
+    for (const line of [ASK_CLAUDE_LABEL, CLAUDE_PRIVACY_LINE, sourceBadge('claude') ?? '']) {
+      expect(checkCopy(line).hits, line).toEqual([]);
+      expect(line).not.toMatch(/\b(he|him|his|she|her|man|men|guy|bro)\b/i);
+    }
   });
 });
 
