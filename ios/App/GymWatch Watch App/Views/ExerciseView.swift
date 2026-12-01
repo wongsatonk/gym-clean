@@ -13,7 +13,7 @@ struct ExerciseView: View {
 
     var body: some View {
         ButtonScreen {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
                 StatusLines(notConnected: notConnected, willSync: willSync, paused: screen.paused)
                 if let cur = screen.current {
                     Text(cur.name)
