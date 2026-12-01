@@ -943,3 +943,91 @@ LocalNotifications.cancel({ notifications: [{ id }] })
 - https://www.npmjs.com/package/@capacitor/local-notifications (version and peer dependency via `npm view`)
 - Exact signatures: `FoundationModels.framework` and `Speech.framework` `.swiftinterface` files in
   the iOS 27.2 SDK of Xcode 27.2 on this Mac.
+
+## Slice 3 API notes (Claude coach)
+
+M12 slice 3, checked 2026-12-01 against Anthropic's current API docs (via the main session's notes).
+The planned `GymClaude` Swift plugin keeps the API key in the iPhone Keychain and sends the request
+itself with `URLSession`; JS passes the prompt in and gets text, tool calls and usage back. **The key
+never goes back to JS**, and the plugin talks to one fixed URL only. There is no Swift SDK, so this is raw
+HTTP.
+
+**Endpoint and headers** (`POST https://api.anthropic.com/v1/messages`, nothing else):
+
+```
+x-api-key: <key from Keychain>
+anthropic-version: 2026-10-21
+content-type: application/json
+anthropic-beta: server-side-fallback-2026-07-01   # Sonnet 5.5 / Opus 5.5 only, with "fallbacks": "default"
+```
+
+**Body fields we send:** `model`; `max_tokens` (2048: four short sentences + one tool call + room for
+adaptive thinking); `system` (array of text blocks, the stable instructions block carries
+`cache_control: {"type":"ephemeral"}`); `messages` (first and last are `user`); `tools`
+(`{name, description, input_schema}`, `strict: true` allowed with `additionalProperties: false` +
+`required`); `tool_choice: {"type":"auto"}` only; `output_config: {"effort":"low"}`; and
+`"fallbacks": "default"` on Sonnet/Opus (never on Haiku, which has no server-side fallback).
+
+**Never send** (400 on these models or wrong for us): `temperature`, `top_p`, `top_k`; a forced
+`tool_choice` (`any` or `tool`); `thinking: {"type":"disabled"}`; an assistant prefill (a last
+message with role `assistant`).
+
+**Response.** Check `stop_reason` before reading `content`. Values: `end_turn`, `max_tokens`,
+`stop_sequence`, `tool_use`, `pause_turn`, `refusal` (then `stop_details.category`). Content blocks:
+`text` (`.text`), `tool_use` (`.id`, `.name`, `.input` as a JSON object; parse it, never string-match),
+`thinking` and `fallback` (both ignored). `usage`: `input_tokens`, `output_tokens`,
+`cache_creation_input_tokens`, `cache_read_input_tokens`. Error body:
+`{"type":"error","error":{"type":"...","message":"..."}}`; only `error.type` goes to JS, never the
+message text verbatim if it could echo the request.
+
+**Status → `BrainErrorCode`.** The union in `src/core/types.ts` today is `'guardrail' |
+'contextTooLong' | 'unsupportedLanguage' | 'timeout' | 'other'`, so `auth`, `rateLimited`, `busy` and
+`offline` must be **added by the main session** before the plugin uses them.
+
+| Case | API `error.type` | Code | Retry? |
+|---|---|---|---|
+| 401, 403 | `authentication_error`, `permission_error` | `auth` (new) | no (fix the key) |
+| 429 | `rate_limit_error` | `rateLimited` (new) | yes, later; not for a monthly spend-cap 429 (how to tell them apart: TBD — check docs) |
+| 500, 529 | `api_error`, `overloaded_error` | `busy` (new) | yes |
+| 400, 404, 413, unparseable body | `invalid_request_error`, `not_found_error`, `request_too_large` | `other` | no |
+| `stop_reason: "refusal"` (HTTP 200) | — | `guardrail` | no |
+| No network (`URLError.notConnectedToInternet`, `.networkConnectionLost`, `.cannotFindHost`) | — | `offline` (new) | yes, when online |
+| `URLError.timedOut` | — | `timeout` | yes |
+
+The request timeout value is ours to choose (TBD with the plan; the API docs give none).
+
+**Models** (exact ids, no date suffix; USD per million tokens, input / output / cache read / cache
+write 5 min; checked 2026-12-01):
+
+| Id | Label | Price |
+|---|---|---|
+| `claude-haiku-5-5` | Fast and cheapest | 0.10 / 0.50 / 0.01 / 0.125 (prompts ≤ 100K tokens; above: 0.50 / 2.50) |
+| `claude-sonnet-5-5` | Natural, mid cost (**default**, M12-s3-q3) | 2.00 / 10.00 / 0.10 / 2.50 |
+| `claude-opus-5-5` | Best, most expensive | 4.00 / 20.00 / 0.20 / 5.00 |
+
+Cache writes cost 1.25× input for the 5-minute TTL (2× for 1 hour).
+
+**Caching.** The cached prefix must be at least **512 tokens** on all three models, or it silently does
+not cache; at most 4 breakpoints. Render order is tools → system → messages, so keep `tools` and the
+instructions block stable and first, put the **one breakpoint on the instructions block**, and put the
+daily context (a separate system block after it) and the messages after the breakpoint. Read
+`cache_read_input_tokens` to confirm it hits.
+
+**Keychain item for the key:**
+
+```swift
+kSecClass:                kSecClassGenericPassword
+kSecAttrService:          "com.wongsaton.gymclean.claude"
+kSecAttrAccount:          "anthropic-api-key"
+kSecAttrAccessible:       kSecAttrAccessibleWhenUnlockedThisDeviceOnly   // not in backups, not on other devices
+kSecAttrSynchronizable:   false                                           // never iCloud Keychain
+```
+
+Save, replace (`SecItemDelete` + `SecItemAdd`, or `SecItemUpdate`), delete and a `hasKey` check are
+the only JS calls; none returns the key. Before saving, check the shape: starts with `sk-ant-`, no
+whitespace or control characters, 20 to 300 characters long (our own sanity bounds, not an Anthropic
+format guarantee; the real key length is TBD — check docs). A wrong but well-shaped key shows up as
+`auth` on the first call.
+
+**Public repo.** Tests, fixtures, screenshots and docs only ever use fake keys such as
+`sk-ant-test-0000000000000000`. Never paste a real key into a file, a log line, a test or an issue.
