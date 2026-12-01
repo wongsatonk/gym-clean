@@ -15,6 +15,7 @@ import {
   isClaudeModelId,
   perHundredQuestions,
   pricedModel,
+  replyCost,
 } from './models';
 
 const ZERO = {
@@ -203,5 +204,43 @@ describe("Haiku's > 100K-token price tier is not modelled", () => {
     const chars = toolsChars + HEAVY_REQUEST_CHARS;
     expect(HAIKU_LOW_TIER_MAX_TOKENS).toBe(100_000);
     expect(Math.ceil(chars / 2)).toBeLessThan(HAIKU_LOW_TIER_MAX_TOKENS / 2);
+  });
+});
+
+describe('replyCost (M12 slice 3 task 10: price a reply by the model(s) that answered)', () => {
+  const u = (inputTokens: number, outputTokens: number) => ({
+    requests: 1,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  });
+
+  it('no attempts: the usage priced by the answering model, else the asked one', () => {
+    expect(replyCost({ usage: u(1e6, 0), model: 'claude-opus-5-5' }, 'claude-haiku-5-5')).toBe(4);
+    expect(replyCost({ usage: u(1e6, 0) }, 'claude-haiku-5-5')).toBe(0.1);
+  });
+
+  it('attempts: each priced by its own model and added (unknown → the most expensive)', () => {
+    const cost = replyCost(
+      {
+        usage: u(3e6, 1e6),
+        model: 'claude-opus-5-5',
+        attempts: [
+          { model: 'claude-sonnet-5-5', usage: u(1e6, 0) },
+          { model: 'claude-opus-5-5', usage: u(1e6, 1e6) },
+          { usage: u(1e6, 0) },
+        ],
+      },
+      'claude-sonnet-5-5',
+    );
+    // Sonnet 2 + Opus (4 + 20) + the unnamed attempt at the asked model (Sonnet 2).
+    expect(cost).toBe(28);
+    expect(
+      replyCost(
+        { usage: u(0, 0), attempts: [{ model: 'claude-future-9', usage: u(1e6, 0) }] },
+        'claude-haiku-5-5',
+      ),
+    ).toBe(4);
   });
 });

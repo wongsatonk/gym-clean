@@ -115,14 +115,42 @@ const milli = (usd: number): number => Math.round(usd * 1000);
  * Input, output, cache reads and cache writes are each priced at their own rate.
  */
 export function costEstimate(totals: ClaudeUsageDay, modelId: string): number {
+  return centsUp(nanoUsd(totals, modelId));
+}
+
+/** tokens × (1e-3 US$ / 1e6 tokens) = nano-dollars (integer math, so sums don't drift). */
+function nanoUsd(totals: ClaudeUsageDay, modelId: string): number {
   const p = claudeModel(modelId).price;
-  // tokens × (1e-3 US$ / 1e6 tokens) = nano-dollars.
-  const nano =
+  return (
     tokens(totals.inputTokens) * milli(p.input) +
     tokens(totals.outputTokens) * milli(p.output) +
     tokens(totals.cacheReadTokens) * milli(p.cacheRead) +
-    tokens(totals.cacheWriteTokens) * milli(p.cacheWrite);
-  return Math.ceil(nano / 1e7) / 100;
+    tokens(totals.cacheWriteTokens) * milli(p.cacheWrite)
+  );
+}
+
+const centsUp = (nano: number): number => Math.ceil(nano / 1e7) / 100;
+
+/** One reply's usage, as `parseClaudeResponse` gives it (structural, so models.ts stays leaf). */
+export type ReplyUsage = {
+  usage: ClaudeUsageDay;
+  /** The model that answered (top-level `model`). */
+  model?: string;
+  /** `usage.iterations` when a server-side fallback ran: each attempt with its own model. */
+  attempts?: readonly { model?: string; usage: ClaudeUsageDay }[];
+};
+
+/**
+ * Estimated US$ for one reply (docs/ios-setup.md "Slice 3 API notes"): with `attempts`, each one
+ * priced by its own model and added; otherwise `usage` priced by the answering model. A missing
+ * model is the one asked for; an unknown one the most expensive. Rounded up to the cent once.
+ */
+export function replyCost(reply: ReplyUsage, asked: ClaudeModelId): number {
+  if (reply.attempts && reply.attempts.length > 0)
+    return centsUp(
+      reply.attempts.reduce((sum, a) => sum + nanoUsd(a.usage, pricedModel(a.model, asked)), 0),
+    );
+  return centsUp(nanoUsd(reply.usage, pricedModel(reply.model, asked)));
 }
 
 /** The picker's "about US$x per 100 questions", from `TYPICAL_QUESTION`. */

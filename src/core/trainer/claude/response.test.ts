@@ -352,3 +352,124 @@ describe('parseClaudeResponse: never leaks request ids, headers or error message
     expect(JSON.stringify(r)).not.toContain('SENTINEL');
   });
 });
+
+describe('parseClaudeResponse: the plugin-cleaned error bodies (task 9: details.error_code, no message)', () => {
+  const cleaned = (type: string, errorCode?: string) =>
+    JSON.stringify({
+      type: 'error',
+      error: { type, ...(errorCode !== undefined && { details: { error_code: errorCode } }) },
+    });
+
+  it('504 or any error status with timeout_error → timeout', () => {
+    expect(parseClaudeResponse(504, '')).toEqual({ code: 'timeout' });
+    expect(parseClaudeResponse(504, cleaned('timeout_error'))).toEqual({ code: 'timeout' });
+    expect(parseClaudeResponse(500, cleaned('timeout_error'))).toEqual({ code: 'timeout' });
+    expect(parseClaudeResponse(408, cleaned('timeout_error'))).toEqual({ code: 'timeout' });
+    expect(parseClaudeResponse(200, cleaned('timeout_error'))).toEqual({ code: 'timeout' });
+    // The key errors stay key errors.
+    expect(parseClaudeResponse(401, cleaned('timeout_error'))).toEqual({ code: 'auth' });
+  });
+
+  it('spend limits: the 429 tier cap and the 400 limit you set → rateLimited', () => {
+    expect(
+      parseClaudeResponse(429, cleaned('rate_limit_error', 'enforced_spend_limit_reached')),
+    ).toEqual({ code: 'rateLimited' });
+    expect(
+      parseClaudeResponse(400, cleaned('invalid_request_error', 'specified_spend_limit_reached')),
+    ).toEqual({ code: 'rateLimited' });
+    expect(parseClaudeResponse(400, cleaned('invalid_request_error'))).toEqual({ code: 'other' });
+    expect(parseClaudeResponse(400, cleaned('invalid_request_error', 'something_else'))).toEqual({
+      code: 'other',
+    });
+  });
+
+  it('402 billing and 409 conflict → other', () => {
+    expect(parseClaudeResponse(402, cleaned('billing_error'))).toEqual({ code: 'other' });
+    expect(parseClaudeResponse(409, cleaned('conflict_error'))).toEqual({ code: 'other' });
+  });
+});
+
+describe('parseClaudeResponse: usage.iterations (a server-side fallback ran)', () => {
+  const iterations = [
+    {
+      type: 'message',
+      model: 'claude-sonnet-5-5',
+      input_tokens: 1000,
+      output_tokens: 0,
+      cache_read_input_tokens: 2000,
+      cache_creation_input_tokens: 0,
+    },
+    {
+      type: 'fallback_message',
+      model: 'claude-opus-5-5',
+      input_tokens: 1100,
+      output_tokens: 150,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 300,
+    },
+  ];
+
+  it('each attempt is kept with its own model; usage counts every billed token, one request', () => {
+    const r = ok(
+      200,
+      body({
+        model: 'claude-opus-5-5',
+        usage: {
+          input_tokens: 1100,
+          output_tokens: 150,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 300,
+          iterations,
+        },
+      }),
+    );
+    expect(r.attempts).toEqual([
+      {
+        model: 'claude-sonnet-5-5',
+        usage: {
+          requests: 0,
+          inputTokens: 1000,
+          outputTokens: 0,
+          cacheReadTokens: 2000,
+          cacheWriteTokens: 0,
+        },
+      },
+      {
+        model: 'claude-opus-5-5',
+        usage: {
+          requests: 0,
+          inputTokens: 1100,
+          outputTokens: 150,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 300,
+        },
+      },
+    ]);
+    expect(r.usage).toEqual({
+      requests: 1,
+      inputTokens: 2100,
+      outputTokens: 150,
+      cacheReadTokens: 2000,
+      cacheWriteTokens: 300,
+    });
+  });
+
+  it('a refusal of the whole chain carries the attempts too; junk entries are skipped', () => {
+    const r = parseClaudeResponse(
+      200,
+      body({
+        stop_reason: 'refusal',
+        usage: { ...USAGE, iterations: [iterations[0], 'junk', null, { model: 3 }] },
+      }),
+    );
+    expect('code' in r && r.code).toBe('guardrail');
+    expect('attempts' in r && r.attempts?.map((a) => a.model)).toEqual([
+      'claude-sonnet-5-5',
+      undefined,
+    ]);
+  });
+
+  it('no iterations → no attempts field', () => {
+    expect(ok(200, body())).not.toHaveProperty('attempts');
+  });
+});

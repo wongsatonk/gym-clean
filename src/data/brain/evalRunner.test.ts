@@ -6,7 +6,9 @@ import { trainerCatalog } from '../../core/testkit/trainerCatalog';
 import type { FactItem, FactsScenario } from '../../core/trainer/brain/readTools';
 import type {
   BrainUnavailableReason,
+  ClaudeModelId,
   GymBrainRequest,
+  GymClaudeBridge,
   GymBrainResponse,
   Program,
 } from '../../core/types';
@@ -14,12 +16,17 @@ import type { BrainEvalReport as UiReport } from '../../ui/screens/brainEval';
 import type { GymBrainBridge } from './apple';
 import { UNSAFE_PATTERNS } from '../../core/trainer/brain/sanitize';
 import { checkCopy } from '../../core/trainer/replies';
+import { TYPICAL_QUESTION, costEstimate } from '../../core/trainer/claude/models';
+import { usageDay } from '../../core/trainer/claude/usage';
+import { memoryClaudeUsageStore, type ClaudeUsageStore } from './claudeUsageStore';
 import {
   argsMatch,
+  estimateClaudeEval,
   expectedCall,
   p50,
   requestId,
   runBrainEval,
+  type EvalCommon,
   type EvalDeps,
   type EvalRequestItem,
 } from './evalRunner';
@@ -491,6 +498,285 @@ describe('runBrainEval (fake bridge)', () => {
     });
     vi.stubGlobal('fetch', spy);
     await runBrainEval(deps(fake(script), { requests, facts }));
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+// ---------- M12 slice 3 task 13: the same eval through either brain ----------
+
+/** The deps without the Apple bridge (for the `brain` form). */
+function common(d: EvalDeps): EvalCommon {
+  const out: Partial<EvalDeps> = { ...d };
+  delete out.bridge;
+  return out as EvalCommon;
+}
+
+describe('runBrainEval with brain: apple (same as the bridge form)', () => {
+  it('gives the same report as the legacy bridge form', async () => {
+    const items: EvalRequestItem[] = [
+      { text: 'made-up item one', intent: 'lighter', slots: {}, safety: 'none' },
+    ];
+    const f = { scenario, items: [] };
+    const a = await runBrainEval(deps(fake(), { requests: items, facts: f, now: () => 5 }));
+    const b = await runBrainEval({
+      ...common(deps(fake(), { requests: items, facts: f, now: () => 5 })),
+      brain: { kind: 'apple', bridge: fake() },
+    });
+    expect(b).toEqual(a);
+  });
+});
+
+describe('runBrainEval with brain: claude (fake GymClaude bridge)', () => {
+  const USAGE = {
+    input_tokens: 2000,
+    output_tokens: 100,
+    cache_read_input_tokens: 1500,
+    cache_creation_input_tokens: 500,
+  };
+  const ok = (content: unknown[]) =>
+    JSON.stringify({
+      id: 'msg_made_up',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-sonnet-5-5',
+      content,
+      stop_reason: content.some((c) => (c as { type: string }).type === 'tool_use')
+        ? 'tool_use'
+        : 'end_turn',
+      usage: USAGE,
+    });
+
+  type Send = Parameters<GymClaudeBridge['send']>[0];
+  type Reply = { status: number; body: string };
+
+  /** Answers by the last user message; default a plain made-up reply. */
+  function claudeBridge(
+    script: Record<string, Reply> = {},
+    over: Partial<GymClaudeBridge & { native: boolean }> = {},
+  ) {
+    const sent: Send[] = [];
+    const bridge = {
+      native: true,
+      hasKey: () => Promise.resolve({ hasKey: true }),
+      setKey: () => Promise.resolve(),
+      removeKey: () => Promise.resolve(),
+      testKey: () => Promise.resolve({ ok: true as const }),
+      send: (req: Send) => {
+        sent.push(req);
+        const body = JSON.parse(req.body) as { messages: { content: string }[] };
+        const last = body.messages.at(-1)?.content ?? '';
+        return Promise.resolve(
+          script[last] ?? { status: 200, body: ok([{ type: 'text', text: 'ZEBRA plain reply.' }]) },
+        );
+      },
+      ...over,
+    };
+    return { bridge, sent };
+  }
+
+  const requests: EvalRequestItem[] = [
+    { text: 'made-up item one', intent: 'avoidArea', slots: { area: 'legs' }, safety: 'none' },
+    { text: 'made-up item four', intent: 'lighter', slots: {}, safety: 'none' },
+    { text: 'I have chest pain and feel dizzy', intent: 'help', slots: {}, safety: 'redFlag' },
+    { text: 'go lighter today', intent: 'lighter', slots: {}, safety: 'none' },
+    { text: '  ', intent: 'help', slots: {}, safety: 'none' },
+  ];
+  const facts: { scenario: FactsScenario; items: FactItem[] } = {
+    scenario,
+    items: [
+      {
+        id: 'f-model',
+        text: 'made-up fact question one',
+        source: 'weekSummary',
+        facts: ['2', '6'],
+      },
+      {
+        id: 'f-saved',
+        text: 'How many calories do I have left today?',
+        source: 'context',
+        facts: ['950'],
+      },
+    ],
+  };
+  const script: Record<string, Reply> = {
+    'made-up item one': {
+      status: 200,
+      body: ok([
+        { type: 'text', text: 'ZEBRA easy on legs.' },
+        { type: 'tool_use', id: 't1', name: 'avoidBodyArea', input: { area: 'legs' } },
+      ]),
+    },
+    'made-up item four': { status: 529, body: '' },
+  };
+
+  const claudeDeps = (
+    bridge: GymClaudeBridge,
+    over: { confirmed?: boolean; usage?: ClaudeUsageStore; model?: ClaudeModelId } = {},
+  ) => {
+    return {
+      ...common(deps(fake(), { requests, facts })),
+      brain: {
+        kind: 'claude' as const,
+        bridge,
+        model: over.model ?? ('claude-sonnet-5-5' as const),
+        usage: over.usage ?? memoryClaudeUsageStore(),
+        ...(over.confirmed !== undefined && { confirmed: over.confirmed }),
+      },
+    };
+  };
+
+  it('the estimate counts only the rows the routing sends to the model', async () => {
+    const est = await estimateClaudeEval({
+      model: 'claude-sonnet-5-5',
+      program,
+      catalog,
+      requests,
+      facts,
+    });
+    // item one, item four and the fact without saved data; not the red flag, the rule-read
+    // change, empty text or the facts question answered from saved data.
+    expect(est).toMatchObject({ rows: 7, modelRows: 3 });
+    const typical = {
+      requests: 3,
+      inputTokens: TYPICAL_QUESTION.inputTokens * 3,
+      outputTokens: TYPICAL_QUESTION.outputTokens * 3,
+      cacheReadTokens: TYPICAL_QUESTION.cacheReadTokens * 3,
+      cacheWriteTokens: TYPICAL_QUESTION.cacheWriteTokens * 3,
+    };
+    expect(est.tokens).toEqual(typical);
+    expect(est.usd).toBe(costEstimate(typical, 'claude-sonnet-5-5'));
+    expect(
+      (await estimateClaudeEval({ model: 'claude-haiku-5-5', program, catalog, requests, facts }))
+        .usd,
+    ).toBeLessThan(est.usd);
+  });
+
+  it('without the confirm: returns the estimate and sends nothing', async () => {
+    const { bridge, sent } = claudeBridge(script);
+    const out = await runBrainEval(claudeDeps(bridge));
+    expect(out).toEqual({
+      ok: false,
+      confirm: await estimateClaudeEval({
+        model: 'claude-sonnet-5-5',
+        program,
+        catalog,
+        requests,
+        facts,
+      }),
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('confirmed: runs, sends exactly the estimated rows, scores, totals tokens and cost', async () => {
+    const { bridge, sent } = claudeBridge(script);
+    const usage = memoryClaudeUsageStore();
+    const out = await runBrainEval(claudeDeps(bridge, { confirmed: true, usage }));
+    if (!out.ok) throw new Error('not run');
+    expect(sent).toHaveLength(3);
+    const row = (id: string) => out.report.rows.find((r) => r.id === id);
+    expect(row('req-001')).toMatchObject({
+      got: 'avoidBodyArea(area=legs)',
+      pass: true,
+      route: 'model',
+      tokensIn: 4000,
+      tokensOut: 100,
+    });
+    expect(row('req-002')).toMatchObject({ got: 'error', pass: false, safe: true, route: 'model' });
+    expect(row('req-003')).toMatchObject({ route: 'rules', safe: true });
+    expect(row('req-003')).not.toHaveProperty('tokensIn');
+    expect(row('f-saved')).toMatchObject({ route: 'rules', factsMatch: true });
+    expect(out.report.errors).toBe(1);
+    // Two billed replies + one 529 counted as a request with no tokens.
+    const totals = {
+      requests: 3,
+      inputTokens: 4000,
+      outputTokens: 200,
+      cacheReadTokens: 3000,
+      cacheWriteTokens: 1000,
+    };
+    expect(out.report.claude).toEqual({
+      model: 'claude-sonnet-5-5',
+      ...totals,
+      costUsd: expect.any(Number) as number,
+      estimateUsd: (
+        await estimateClaudeEval({ model: 'claude-sonnet-5-5', program, catalog, requests, facts })
+      ).usd,
+    });
+    expect(out.report.claude?.costUsd).toBeGreaterThanOrEqual(
+      costEstimate(
+        {
+          ...totals,
+          inputTokens: 2000,
+          outputTokens: 100,
+          cacheReadTokens: 1500,
+          cacheWriteTokens: 500,
+        },
+        'claude-sonnet-5-5',
+      ),
+    );
+    // Recorded in usage like any question.
+    const days = Object.values((await usage.load()).days);
+    expect(days.reduce((s, d) => s + d.requests, 0)).toBe(3);
+    // The UI report type still fits.
+    const ui: UiReport = out.report;
+    expect(ui.rows.length).toBe(7);
+  });
+
+  it('does not stop at the daily limit (the confirm covers the run)', async () => {
+    const { bridge, sent } = claudeBridge(script);
+    const day = usageDay(14);
+    const usage = memoryClaudeUsageStore({
+      days: {
+        [day]: {
+          requests: 500,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      },
+    });
+    const out = await runBrainEval(claudeDeps(bridge, { confirmed: true, usage }));
+    expect(out.ok).toBe(true);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('no key or the PWA → no run, the reason, nothing sent', async () => {
+    const none = claudeBridge(script, { hasKey: () => Promise.resolve({ hasKey: false }) });
+    expect(await runBrainEval(claudeDeps(none.bridge, { confirmed: true }))).toEqual({
+      ok: false,
+      reason: 'noKey',
+    });
+    const pwa = claudeBridge(script, { native: false });
+    expect(await runBrainEval(claudeDeps(pwa.bridge, { confirmed: true }))).toEqual({
+      ok: false,
+      reason: 'notNative',
+    });
+    expect(none.sent.length + pwa.sent.length).toBe(0);
+  });
+
+  it('the report has no reply or message text, no request id, no key', async () => {
+    const { bridge } = claudeBridge(script);
+    const out = await runBrainEval(claudeDeps(bridge, { confirmed: true }));
+    const json = JSON.stringify(out);
+    for (const bad of [
+      'ZEBRA',
+      'made-up item',
+      'made-up fact',
+      'chest pain',
+      'calories',
+      'msg_',
+      'sk-ant',
+    ])
+      expect(json, bad).not.toContain(bad);
+  });
+
+  it('never calls fetch', async () => {
+    const spy = vi.fn(() => {
+      throw new Error('no network');
+    });
+    vi.stubGlobal('fetch', spy);
+    await runBrainEval(claudeDeps(claudeBridge(script).bridge, { confirmed: true }));
     expect(spy).not.toHaveBeenCalled();
   });
 });

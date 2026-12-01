@@ -11,13 +11,32 @@ import type {
   BrainSource,
   BrainUnavailableReason,
   ChatMessage,
+  ClaudeUnavailableReason,
   CoachBrain,
   Program,
 } from '../../core/types';
-import { BRAIN_ORDER, MAX_TURNS, createRouter, turnsFor } from './router';
+import {
+  BRAIN_ORDERS,
+  DEFAULT_BRAIN_ORDER,
+  MAX_TURNS,
+  brainOrderFor,
+  createRouter,
+  turnsFor,
+  type BrainOrder,
+} from './router';
 import { rulesBrain } from './rules';
 import { appleBrain, type GymBrainBridge } from './apple';
-import { UNAVAILABLE_COPY, errorNote, memoryNoteStore } from './notes';
+import {
+  BrainError,
+  CLAUDE_STATUS,
+  UNAVAILABLE_COPY,
+  claudeNote,
+  errorNote,
+  memoryClaudeNoteStore,
+  memoryNoteStore,
+} from './notes';
+import { claudeBrain } from './claude';
+import { memoryClaudeUsageStore } from './claudeUsageStore';
 
 // Made-up context: the repo's default program, no history, no personal numbers.
 const coach: CoachContext = {
@@ -92,8 +111,8 @@ afterEach(() => {
 });
 
 describe('brain router (M12)', () => {
-  it('orders brains apple → claude → rules', () => {
-    expect(BRAIN_ORDER).toEqual(['apple', 'claude', 'rules']);
+  it('Apple first orders brains apple → claude → rules', () => {
+    expect(BRAIN_ORDERS.appleFirst).toEqual(['apple', 'claude', 'rules']);
   });
 
   it('sends chips straight to the rules, skipping every model brain', async () => {
@@ -122,7 +141,9 @@ describe('brain router (M12)', () => {
   it('asks the first available brain in order, whatever order they were registered in', async () => {
     const apple = fake('apple');
     const claude = fake('claude');
-    const reply = await createRouter([rulesBrain, claude, apple]).ask({ text: 'hi' }, ctx());
+    const reply = await createRouter([rulesBrain, claude, apple], {
+      order: () => 'appleFirst',
+    }).ask({ text: 'hi' }, ctx());
     expect(reply.source).toBe('apple');
     expect(reply.reply).toBe('apple says hi');
     expect(claude.asked).toHaveLength(0);
@@ -140,7 +161,10 @@ describe('brain router (M12)', () => {
   it('gives a default reason when an unavailable brain gives none, and when status() throws', async () => {
     const apple = fake('apple', { available: false });
     const claude = fake('claude', { statusThrows: true });
-    const reply = await createRouter([apple, claude]).ask({ text: 'hi' }, ctx());
+    const reply = await createRouter([apple, claude], { order: () => 'appleFirst' }).ask(
+      { text: 'hi' },
+      ctx(),
+    );
     expect(reply.source).toBe('rules');
     expect(reply.note).toBe(
       "Answered by quick replies: Apple Intelligence isn't available; Claude isn't available.",
@@ -150,7 +174,9 @@ describe('brain router (M12)', () => {
   it('falls to the next brain when one fails, with a note, and the reply keeps its source', async () => {
     const apple = fake('apple', { answer: () => Promise.reject(new Error('model crashed')) });
     const claude = fake('claude');
-    const reply = await createRouter([apple, claude, rulesBrain]).ask({ text: 'hi' }, ctx());
+    const reply = await createRouter([apple, claude, rulesBrain], {
+      order: () => 'appleFirst',
+    }).ask({ text: 'hi' }, ctx());
     expect(apple.asked).toHaveLength(1);
     expect(reply.source).toBe('claude');
     expect(reply.reply).toBe('claude says hi');
@@ -183,7 +209,10 @@ describe('brain router (M12)', () => {
           source: 'claude',
         }),
     });
-    const reply = await createRouter([apple, claude]).ask({ text: 'hi' }, ctx());
+    const reply = await createRouter([apple, claude], { order: () => 'appleFirst' }).ask(
+      { text: 'hi' },
+      ctx(),
+    );
     expect(reply.source).toBe('rules');
     expect(reply.note).toBe(
       "Answered by quick replies: Apple Intelligence didn't answer; Claude didn't answer.",
@@ -319,7 +348,10 @@ describe('turn selection (Health never reaches Claude)', () => {
     const apple = fake('apple', { answer: () => Promise.reject(new Error('x')) });
     const claude = fake('claude');
     const short = [turn(1), turn(2, { usedHealth: true }), turn(3)];
-    await createRouter([apple, claude]).ask({ text: 'hi' }, ctx(short));
+    await createRouter([apple, claude], { order: () => 'appleFirst' }).ask(
+      { text: 'hi' },
+      ctx(short),
+    );
     expect(apple.asked[0]?.ctx.turns.some((t) => t.usedHealth)).toBe(true);
     expect(claude.asked[0]?.ctx.turns.map((t) => t.id)).toEqual([1, 3]);
     expect(claude.asked[0]?.ctx.turns.some((t) => t.usedHealth)).toBe(false);
@@ -339,7 +371,7 @@ describe('router status (Settings line)', () => {
   it('lists each brain in order with its reason, and who answers', async () => {
     const apple = fake('apple', { available: false, reason: 'Apple Intelligence is off' });
     const claude = fake('claude', { available: false, reason: 'Claude is off in Settings' });
-    const s = await createRouter([claude, apple]).status();
+    const s = await createRouter([claude, apple], { order: () => 'appleFirst' }).status();
     expect(s.answering).toBe('rules');
     expect(s.brains).toEqual([
       {
@@ -355,7 +387,9 @@ describe('router status (Settings line)', () => {
   });
 
   it('names the model when one is available', async () => {
-    const s = await createRouter([fake('apple'), fake('claude')]).status();
+    const s = await createRouter([fake('apple'), fake('claude')], {
+      order: () => 'appleFirst',
+    }).status();
     expect(s.answering).toBe('apple');
     expect(s.line).toBe('Apple Intelligence answers your messages.');
   });
@@ -494,14 +528,13 @@ describe('router with the Apple brain (notes once per reason, errors every time)
       const r = await createRouter([apple]).ask({ text: 'what first?' }, ctx());
       expect([claimed, r.source]).toEqual([claimed, shown]);
     }
-    // A Claude brain's answer is always badged Claude.
+    // M12 slice 3 task 11: a Claude brain's routed answer (`rules`) keeps the Quick replies badge
+    // too (it was always Claude before slice 3); any other claim is badged Claude.
     const claude = fake('claude', {
       answer: () =>
         Promise.resolve({ reply: 'x', chips: [], safety: 'none', intent: 'help', source: 'rules' }),
     });
-    expect((await createRouter([claude]).ask({ text: 'what first?' }, ctx())).source).toBe(
-      'claude',
-    );
+    expect((await createRouter([claude]).ask({ text: 'what first?' }, ctx())).source).toBe('rules');
   });
 
   it('an Apple answer carries no note', async () => {
@@ -649,5 +682,354 @@ describe('router with the Apple brain (notes once per reason, errors every time)
     await createRouter([appleBrain(failing('timeout'))]).status();
     expect(spy).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+// ---------- M12 slice 3 task 11: order setting, Claude notes, Ask Claude instead ----------
+
+type ClaudeFake = CoachBrain & {
+  asked: { text: string; opts: unknown }[];
+  checked: number;
+};
+
+function claudeFake(
+  opts: {
+    reasonId?: ClaudeUnavailableReason;
+    fail?: BrainErrorCode;
+    answer?: (text: string) => BrainReply;
+  } = {},
+): ClaudeFake {
+  const b: ClaudeFake = {
+    id: 'claude',
+    asked: [],
+    checked: 0,
+    status: () => {
+      b.checked++;
+      return Promise.resolve(
+        opts.reasonId
+          ? { available: false, reason: CLAUDE_STATUS[opts.reasonId], reasonId: opts.reasonId }
+          : { available: true },
+      );
+    },
+    ask: (text: string, _c: BrainContext, o?: unknown) => {
+      b.asked.push({ text, opts: o });
+      if (opts.fail) return Promise.reject(new BrainError(opts.fail));
+      return Promise.resolve(
+        opts.answer?.(text) ?? {
+          reply: 'claude says hi',
+          chips: [],
+          safety: 'none',
+          intent: 'help',
+          source: 'claude',
+        },
+      );
+    },
+  } as ClaudeFake;
+  return b;
+}
+
+describe('brain order (M12 slice 3)', () => {
+  it('the three orders as data; claudeFirst is the default', () => {
+    expect(BRAIN_ORDERS).toEqual({
+      claudeFirst: ['claude', 'apple', 'rules'],
+      appleFirst: ['apple', 'claude', 'rules'],
+      claudeOff: ['apple', 'rules'],
+    });
+    expect(DEFAULT_BRAIN_ORDER).toBe('claudeFirst');
+  });
+
+  it('brainOrderFor reads the Claude settings: off or explainer not accepted → claudeOff', () => {
+    expect(brainOrderFor(undefined)).toBe('claudeOff');
+    expect(brainOrderFor({ on: false, order: 'claudeFirst', explainerOkAt: 1 })).toBe('claudeOff');
+    expect(brainOrderFor({ on: true, order: 'claudeFirst' })).toBe('claudeOff');
+    expect(brainOrderFor({ on: true, order: 'claudeFirst', explainerOkAt: 1 })).toBe('claudeFirst');
+    expect(brainOrderFor({ on: true, order: 'appleFirst', explainerOkAt: 1 })).toBe('appleFirst');
+    expect(brainOrderFor({ on: true, order: 'junk', explainerOkAt: 1 })).toBe('claudeFirst');
+  });
+
+  it('no getter → Claude first', async () => {
+    const claude = claudeFake();
+    const apple = fake('apple');
+    const r = await createRouter([apple, claude]).ask({ text: 'hi' }, ctx());
+    expect(r.source).toBe('claude');
+    expect(apple.checked).toBe(0);
+  });
+
+  it('read on every ask: claudeFirst, appleFirst, claudeOff (Claude not even checked)', async () => {
+    let order: BrainOrder = 'claudeFirst';
+    const claude = claudeFake();
+    const apple = fake('apple');
+    const router = createRouter([apple, claude, rulesBrain], { order: () => order });
+    expect((await router.ask({ text: 'hi' }, ctx())).source).toBe('claude');
+    order = 'appleFirst';
+    expect((await router.ask({ text: 'hi' }, ctx())).source).toBe('apple');
+    order = 'claudeOff';
+    const checked = claude.checked;
+    const apple2 = fake('apple', { available: false, reason: 'Apple Intelligence is off' });
+    const off = createRouter([apple2, claude], { order: () => order });
+    const r = await off.ask({ text: 'hi' }, ctx());
+    expect(r.source).toBe('rules');
+    expect(claude.checked).toBe(checked);
+    expect(claude.asked).toHaveLength(1);
+  });
+
+  it('an async getter works; a getter that fails reads as Claude off (never send when unsure)', async () => {
+    const claude = claudeFake();
+    const a = await createRouter([fake('apple'), claude], {
+      order: () => Promise.resolve('claudeFirst' as const),
+    }).ask({ text: 'hi' }, ctx());
+    expect(a.source).toBe('claude');
+    const b = await createRouter([fake('apple'), claude], {
+      order: () => Promise.reject(new Error('db closed')),
+    }).ask({ text: 'hi' }, ctx());
+    expect(b.source).toBe('apple');
+    const c = await createRouter([fake('apple'), claude], {
+      order: () => 'sideways' as unknown as BrainOrder,
+    }).ask({ text: 'hi' }, ctx());
+    expect(c.source).toBe('apple');
+    expect(claude.asked).toHaveLength(1);
+  });
+});
+
+describe('Claude notes (once / once a day / every time)', () => {
+  const day = (d: number, h = 9) => new Date(2026, 10, d, h).getTime();
+
+  for (const reasonId of ['off', 'notNative'] as const)
+    it(`${reasonId}: no note, the next brain answers quietly`, async () => {
+      const r = await createRouter([claudeFake({ reasonId }), fake('apple')]).ask(
+        { text: 'hi' },
+        ctx(),
+      );
+      expect(r.source).toBe('apple');
+      expect(r.note).toBeUndefined();
+    });
+
+  it('noKey: once (stored in claudeNotes.noKey), naming who answered', async () => {
+    const claudeNotes = memoryClaudeNoteStore();
+    const router = createRouter([claudeFake({ reasonId: 'noKey' }), fake('apple')], {
+      claudeNotes,
+      now: () => day(20),
+    });
+    const first = await router.ask({ text: 'hi' }, ctx());
+    expect(first.source).toBe('apple');
+    expect(first.note).toBe(claudeNote('noKey', 'apple'));
+    expect(await claudeNotes.load()).toEqual({ noKey: day(20) });
+    expect((await router.ask({ text: 'hi' }, ctx())).note).toBeUndefined();
+    // A new router (app restart) reads the store: still not shown again.
+    const again = createRouter([claudeFake({ reasonId: 'noKey' })], { claudeNotes });
+    const r = await again.ask({ text: 'hi' }, ctx());
+    expect(r.source).toBe('rules');
+    expect(r.note).toBeUndefined();
+  });
+
+  it('capReached: once per local day', async () => {
+    const claudeNotes = memoryClaudeNoteStore();
+    let now = day(20, 8);
+    const router = createRouter([claudeFake({ reasonId: 'capReached' })], {
+      claudeNotes,
+      now: () => now,
+    });
+    expect((await router.ask({ text: 'hi' }, ctx())).note).toBe(claudeNote('capReached', 'rules'));
+    now = day(20, 23);
+    expect((await router.ask({ text: 'hi' }, ctx())).note).toBeUndefined();
+    expect(await claudeNotes.load()).toEqual({ capReachedDay: '2026-11-20' });
+    now = day(21, 0) + 60_000;
+    expect((await router.ask({ text: 'hi' }, ctx())).note).toBe(claudeNote('capReached', 'rules'));
+    expect(await claudeNotes.load()).toEqual({ capReachedDay: '2026-11-21' });
+  });
+
+  it('offline: the offline note every time', async () => {
+    const router = createRouter([claudeFake({ reasonId: 'offline' }), fake('apple')]);
+    for (let i = 0; i < 2; i++)
+      expect((await router.ask({ text: 'hi' }, ctx())).note).toBe(
+        errorNote('offline', 'claude', 'apple'),
+      );
+  });
+
+  it('a broken Claude note store still answers and notes once per router', async () => {
+    const broken = {
+      load: () => Promise.reject(new Error('db closed')),
+      save: () => Promise.reject(new Error('db closed')),
+    };
+    const router = createRouter([claudeFake({ reasonId: 'noKey' })], { claudeNotes: broken });
+    expect((await router.ask({ text: 'hi' }, ctx())).note).toBe(claudeNote('noKey', 'rules'));
+    expect((await router.ask({ text: 'hi' }, ctx())).note).toBeUndefined();
+  });
+
+  it("Claude's notNative never shows Apple's notNative note (reason ids are per brain)", async () => {
+    const notes = memoryNoteStore();
+    const r = await createRouter([claudeFake({ reasonId: 'notNative' })], { notes }).ask(
+      { text: 'hi' },
+      ctx(),
+    );
+    expect(r.note).toBeUndefined();
+    expect(await notes.load()).toEqual({});
+  });
+
+  const CODES: BrainErrorCode[] = [
+    'guardrail',
+    'contextTooLong',
+    'unsupportedLanguage',
+    'timeout',
+    'other',
+    'auth',
+    'rateLimited',
+    'busy',
+    'offline',
+  ];
+  for (const code of CODES)
+    it(`Claude error ${code} → the next brain + its note, every time`, async () => {
+      const claude = claudeFake({ fail: code });
+      const router = createRouter([claude, fake('apple')]);
+      for (let i = 0; i < 2; i++) {
+        const r = await router.ask({ text: 'hi' }, ctx());
+        expect(r.source).toBe('apple');
+        expect(r.note).toBe(errorNote(code, 'claude', 'apple'));
+        expect(checkCopy(r.note ?? '').ok).toBe(true);
+      }
+      expect(claude.asked).toHaveLength(2);
+    });
+
+  it('a Claude note and an Apple note together (Claude first, both miss)', async () => {
+    const r = await createRouter([
+      claudeFake({ reasonId: 'offline' }),
+      fake('apple', { available: false, reason: 'Apple Intelligence is off' }),
+    ]).ask({ text: 'hi' }, ctx());
+    expect(r.source).toBe('rules');
+    expect(r.note).toBe(
+      `${errorNote('offline', 'claude', 'rules')} Answered by quick replies: Apple Intelligence is off.`,
+    );
+  });
+});
+
+describe('Ask Claude instead (prefer: claude)', () => {
+  it('Claude first even with Apple first, and Claude gets prefer', async () => {
+    const claude = claudeFake();
+    const apple = fake('apple');
+    const r = await createRouter([apple, claude], { order: () => 'appleFirst' }).ask(
+      { text: 'go lighter today', prefer: 'claude' },
+      ctx(),
+    );
+    expect(r.source).toBe('claude');
+    expect(claude.asked).toEqual([{ text: 'go lighter today', opts: { prefer: 'claude' } }]);
+    expect(apple.asked).toHaveLength(0);
+  });
+
+  it('still falls back on an error, with the note', async () => {
+    const r = await createRouter([fake('apple'), claudeFake({ fail: 'busy' })], {
+      order: () => 'appleFirst',
+    }).ask({ text: 'hi', prefer: 'claude' }, ctx());
+    expect(r.source).toBe('apple');
+    expect(r.note).toBe(errorNote('busy', 'claude', 'apple'));
+  });
+
+  it('a red flag never reaches Claude, even with prefer', async () => {
+    const claude = claudeFake();
+    const r = await createRouter([claude, fake('apple')]).ask(
+      { text: 'I have chest pain and feel dizzy', prefer: 'claude' },
+      ctx(),
+    );
+    expect(r.reply).toContain(RED_FLAG_LINE);
+    expect(claude.checked).toBe(0);
+    expect(claude.asked).toHaveLength(0);
+  });
+
+  it('Claude off: prefer does not turn it on', async () => {
+    const claude = claudeFake();
+    const r = await createRouter([fake('apple'), claude], { order: () => 'claudeOff' }).ask(
+      { text: 'hi', prefer: 'claude' },
+      ctx(),
+    );
+    expect(r.source).toBe('apple');
+    expect(claude.checked).toBe(0);
+  });
+
+  it('without prefer Claude is asked with two arguments only', async () => {
+    const claude = claudeFake();
+    await createRouter([claude]).ask({ text: 'hi' }, ctx());
+    expect(claude.asked[0]?.opts).toBeUndefined();
+  });
+});
+
+describe('routed answers from the Claude brain', () => {
+  it('a routed answer keeps source rules; any other claim becomes claude', async () => {
+    const routed = claudeFake({
+      answer: () => ({ reply: 'ok', chips: [], safety: 'none', intent: 'help', source: 'rules' }),
+    });
+    expect((await createRouter([routed]).ask({ text: 'hi' }, ctx())).source).toBe('rules');
+    const claims = claudeFake({
+      answer: () => ({ reply: 'ok', chips: [], safety: 'none', intent: 'help', source: 'apple' }),
+    });
+    expect((await createRouter([claims]).ask({ text: 'hi' }, ctx())).source).toBe('claude');
+  });
+});
+
+describe('router status with Claude (Settings line)', () => {
+  it('lists Claude in the chosen order; Claude off still shows its row (not checked)', async () => {
+    const claude = claudeFake();
+    const s1 = await createRouter([fake('apple'), claude]).status();
+    expect(s1.brains.map((b) => b.id)).toEqual(['claude', 'apple', 'rules']);
+    expect(s1.line).toBe('Claude answers your messages.');
+    const s2 = await createRouter([fake('apple'), claude], { order: () => 'appleFirst' }).status();
+    expect(s2.brains.map((b) => b.id)).toEqual(['apple', 'claude', 'rules']);
+    const checked = claude.checked;
+    const s3 = await createRouter([fake('apple'), claude], { order: () => 'claudeOff' }).status();
+    expect(claude.checked).toBe(checked);
+    expect(s3.brains.map((b) => b.id)).toEqual(['apple', 'claude', 'rules']);
+    expect(s3.brains[1]).toEqual({
+      id: 'claude',
+      label: 'Claude',
+      available: false,
+      reason: CLAUDE_STATUS.off,
+      reasonId: 'off',
+    });
+    expect(s3.answering).toBe('apple');
+  });
+
+  it('a Claude reason shows with its id; no Claude registered → no row', async () => {
+    const s = await createRouter([claudeFake({ reasonId: 'noKey' }), fake('apple')]).status();
+    expect(s.brains[0]).toMatchObject({ id: 'claude', available: false, reasonId: 'noKey' });
+    expect(s.answering).toBe('apple');
+    const none = await createRouter([fake('apple')]).status();
+    expect(none.brains.map((b) => b.id)).toEqual(['apple', 'rules']);
+  });
+});
+
+describe('router + the real Claude brain (fake bridge)', () => {
+  it('no key: the noKey note once, answered on the phone, nothing sent', async () => {
+    const sent: unknown[] = [];
+    const bridge = {
+      native: true,
+      hasKey: () => Promise.resolve({ hasKey: false }),
+      setKey: () => Promise.resolve(),
+      removeKey: () => Promise.resolve(),
+      testKey: () => Promise.resolve({ ok: true as const }),
+      send: (req: unknown) => {
+        sent.push(req);
+        return Promise.reject(new Error('must not send'));
+      },
+    };
+    const settings = {
+      on: true,
+      model: 'claude-sonnet-5-5',
+      dailyCap: 30,
+      order: 'claudeFirst',
+      explainerOkAt: 1,
+    };
+    const brain = claudeBrain(bridge, {
+      settings: () => settings,
+      isOnline: () => true,
+      usage: memoryClaudeUsageStore(),
+    });
+    const router = createRouter([brain, fake('apple')], {
+      order: () => brainOrderFor(settings),
+      claudeNotes: memoryClaudeNoteStore(),
+    });
+    const a = await router.ask({ text: 'Any thoughts on staying motivated?' }, ctx());
+    expect(a.source).toBe('apple');
+    expect(a.note).toBe(claudeNote('noKey', 'apple'));
+    const b = await router.ask({ text: 'Any thoughts on staying motivated?' }, ctx());
+    expect(b.note).toBeUndefined();
+    expect(sent).toHaveLength(0);
   });
 });

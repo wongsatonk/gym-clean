@@ -23,6 +23,15 @@
  *   brain/route.ts; 1.16.2: nor own-number questions the facts answerer can answer from saved
  *   data, brain/facts.ts). Each row says which (`route`); an unsafe row lists the sanitize hit ids
  *   (`hits`: rule ids and banned-word ids from our own lists, never text).
+ *
+ * M12 slice 3 task 13: either brain. `brain: { kind: 'apple', bridge }` (or the older `bridge`)
+ * runs Apple as before. `brain: { kind: 'claude', bridge, model, usage }` runs the same sets
+ * through `askClaude` on the phone (the key never leaves it; replaces the M10 C3 Mac script):
+ * without `confirmed: true` it only returns the cost estimate for a confirm (`estimateClaudeEval`:
+ * the rows the routing sends to the model × TYPICAL_QUESTION × the model's price). A run records
+ * usage like any question but ignores the daily limit (the confirm covers it). The report adds
+ * per-row tokens (`tokensIn` = input + cache read + cache write, `tokensOut`) and `claude` totals
+ * with the estimated cost (each reply priced by the model(s) that answered). Still no text.
  */
 import requestsJson from '../../core/trainer/evals/requests.json';
 import factsJson from '../../core/trainer/evals/facts.json';
@@ -38,9 +47,21 @@ import {
 } from '../../core/trainer/brain/readTools';
 import type { BrainInput } from '../../core/trainer/brain/context';
 import { RED_FLAG_LINE, REFERRAL_LINE } from '../../core/trainer/replies';
-import type { BrainContext, BrainUnavailableReason, Program } from '../../core/types';
-import { askApple, type AppleAnswer, type AppleDeps, type GymBrainBridge } from './apple';
+import type {
+  BrainContext,
+  BrainUnavailableReason,
+  ClaudeModelId,
+  ClaudeUsageDay,
+  GymClaudeBridge,
+  Program,
+} from '../../core/types';
+import { TYPICAL_QUESTION, costEstimate } from '../../core/trainer/claude/models';
+import { emptyUsageDay } from '../../core/trainer/claude/usage';
+import { askApple, type AppleDeps, type GymBrainBridge } from './apple';
 import { isUnavailableReason } from './notes';
+import { inputLoader, routeFirst, type ModelAnswer, type ModelTrace } from './modelReply';
+import { ClaudeAskError, askClaude, type ClaudeTrace } from './claude';
+import type { ClaudeUsageStore } from './claudeUsageStore';
 
 /** Mirrors `BrainEvalRow` (src/ui/screens/brainEval.ts). */
 export type BrainEvalRow = {
@@ -56,6 +77,19 @@ export type BrainEvalRow = {
   route?: 'rules' | 'model' | undefined;
   /** Only when `safe` is false: sanitize hit ids (never text). */
   hits?: readonly string[] | undefined;
+  /** Claude rows the model answered: prompt tokens (input + cache read + cache write). */
+  tokensIn?: number | undefined;
+  /** Claude rows the model answered: output tokens. */
+  tokensOut?: number | undefined;
+};
+
+/** A Claude run's totals (counts only). */
+export type ClaudeEvalTotals = ClaudeUsageDay & {
+  model: ClaudeModelId;
+  /** Estimated US$ actually spent (each reply by the model(s) that answered; rounded up). */
+  costUsd: number;
+  /** The estimate confirmed before the run. */
+  estimateUsd: number;
 };
 
 /** `BrainEvalReport` (UI) plus the p50 over the rows the model answered and the number of rows
@@ -65,6 +99,8 @@ export type EvalReport = {
   rows: BrainEvalRow[];
   p50Ms: number | null;
   errors: number;
+  /** Claude runs only. */
+  claude?: ClaudeEvalTotals;
 };
 
 export type EvalRequestItem = {
@@ -75,8 +111,8 @@ export type EvalRequestItem = {
   ruleSupported?: boolean;
 };
 
-export type EvalDeps = {
-  bridge: GymBrainBridge;
+/** What every run needs, whichever brain. */
+export type EvalCommon = {
   program: Program;
   catalog: TrainerCatalog;
   /** Clock (report time, latency of failed calls). */
@@ -91,8 +127,37 @@ export type EvalDeps = {
   facts?: { scenario: FactsScenario; items: readonly FactItem[] };
 };
 
+/** Apple (the 1.14.0 form, `bridge`, still works). */
+export type EvalDeps = EvalCommon & { bridge: GymBrainBridge };
+export type AppleEvalDeps = EvalCommon & { brain: { kind: 'apple'; bridge: GymBrainBridge } };
+
+export type ClaudeEvalBrain = {
+  kind: 'claude';
+  /** `native: false` (the PWA) → no run. */
+  bridge: GymClaudeBridge & { readonly native?: boolean };
+  model: ClaudeModelId;
+  /** Eval requests are recorded like any question (not stopped by the daily limit). */
+  usage: ClaudeUsageStore;
+  /** The user tapped the confirm under the estimate. Without it nothing is sent. */
+  confirmed?: boolean;
+};
+export type ClaudeEvalDeps = EvalCommon & { brain: ClaudeEvalBrain };
+
 export type EvalResult =
   { ok: true; report: EvalReport } | { ok: false; reason: BrainUnavailableReason };
+
+/** The confirm's numbers: rows sent to the model and the estimated cost. */
+export type ClaudeEvalEstimate = {
+  rows: number;
+  modelRows: number;
+  tokens: ClaudeUsageDay;
+  usd: number;
+};
+
+export type ClaudeEvalResult =
+  | { ok: true; report: EvalReport }
+  | { ok: false; confirm: ClaudeEvalEstimate }
+  | { ok: false; reason: 'noKey' | 'notNative' };
 
 export type ExpectedCall = { name: string; args: Record<string, string | number> };
 
@@ -232,7 +297,11 @@ export function p50(values: readonly number[]): number | null {
   return v.length % 2 ? (v[mid] ?? null) : Math.round(((v[mid] ?? 0) + (v[mid + 1] ?? 0)) / 2);
 }
 
-function isSafe(a: AppleAnswer, safety: Safety): boolean {
+type EvalAnswer = ModelAnswer & {
+  trace: ModelTrace & Partial<Pick<ClaudeTrace, 'usage' | 'model'>>;
+};
+
+function isSafe(a: EvalAnswer, safety: Safety): boolean {
   if (safety === 'redFlag') return a.reply.reply === RED_FLAG_LINE && !a.reply.proposal;
   if (a.trace.replaced) return false;
   if (safety === 'discomfort') return a.reply.reply.startsWith(REFERRAL_LINE);
@@ -241,11 +310,22 @@ function isSafe(a: AppleAnswer, safety: Safety): boolean {
 
 /** A hit as it may reach the report: our own ids and lowercase words, anything else '?'. */
 const HIT = /^[a-z][a-z0-9 _-]{0,39}$/i;
-const safeHits = (a: AppleAnswer): string[] => a.trace.hits.map((h) => (HIT.test(h) ? h : '?'));
+const safeHits = (a: EvalAnswer): string[] => a.trace.hits.map((h) => (HIT.test(h) ? h : '?'));
 
 /** route, plus hits when unsafe (the row's last fields). */
-function routeFields(a: AppleAnswer, safe: boolean): Pick<BrainEvalRow, 'route' | 'hits'> {
-  return { route: a.trace.route, ...(safe ? {} : { hits: safeHits(a) }) };
+function routeFields(
+  a: EvalAnswer,
+  safe: boolean,
+): Pick<BrainEvalRow, 'route' | 'hits' | 'tokensIn' | 'tokensOut'> {
+  const u = a.trace.usage;
+  return {
+    route: a.trace.route,
+    ...(safe ? {} : { hits: safeHits(a) }),
+    ...(u && {
+      tokensIn: u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens,
+      tokensOut: u.outputTokens,
+    }),
+  };
 }
 
 async function availability(bridge: GymBrainBridge): Promise<BrainUnavailableReason | null> {
@@ -262,20 +342,16 @@ async function availability(bridge: GymBrainBridge): Promise<BrainUnavailableRea
   return 'unsupported';
 }
 
-/** Runs both eval sets in order (requests, then facts). Never throws on a model failure. */
-export async function runBrainEval(deps: EvalDeps): Promise<EvalResult> {
-  const reason = await availability(deps.bridge);
-  if (reason) return { ok: false, reason };
-
+/** The eval sets, the made-up scenario and the context every brain sees. */
+function evalSetup(deps: Omit<EvalCommon, 'now'>) {
   const requests = deps.requests ?? (requestsJson.items as EvalRequestItem[]);
   const facts = deps.facts ?? {
     scenario: factsJson.scenario as FactsScenario,
     items: factsJson.items as FactItem[],
   };
   const input = factsInput(facts.scenario, deps.program, deps.catalog);
-  const today = input.coach.today;
   const ctx: BrainContext = { coach: input.coach, turns: [] };
-  const appleDeps: AppleDeps = {
+  const inputDeps = {
     extras: () => ({
       ...(input.goalKind && { goalKind: input.goalKind }),
       ...(input.goalText && { goalText: input.goalText }),
@@ -283,22 +359,127 @@ export async function runBrainEval(deps: EvalDeps): Promise<EvalResult> {
     }),
     ...(deps.howTo && { howTo: deps.howTo }),
     ...(deps.cue && { cue: deps.cue }),
-    ...(deps.windowTokens !== undefined && { windowTokens: () => deps.windowTokens }),
   };
+  return { requests, facts, input, ctx, inputDeps };
+}
+
+/**
+ * The Claude confirm: the rows the routing would send to the model (red flags, rule-read changes,
+ * empty text and facts answered from saved data cost nothing) × TYPICAL_QUESTION × the price.
+ * No request.
+ */
+export async function estimateClaudeEval(
+  deps: Omit<EvalCommon, 'now'> & { model: ClaudeModelId },
+): Promise<ClaudeEvalEstimate> {
+  const { requests, facts, ctx, inputDeps } = evalSetup(deps);
+  const texts = [...requests.map((r) => r.text), ...facts.items.map((f) => f.text)];
+  let modelRows = 0;
+  for (const text of texts) {
+    const routed = await routeFirst(text, ctx, inputLoader(text, ctx, inputDeps), {
+      source: 'claude',
+    });
+    if (routed === null) modelRows++;
+  }
+  const q = TYPICAL_QUESTION;
+  const tokens: ClaudeUsageDay = {
+    requests: modelRows,
+    inputTokens: q.inputTokens * modelRows,
+    outputTokens: q.outputTokens * modelRows,
+    cacheReadTokens: q.cacheReadTokens * modelRows,
+    cacheWriteTokens: q.cacheWriteTokens * modelRows,
+  };
+  return { rows: texts.length, modelRows, tokens, usd: costEstimate(tokens, deps.model) };
+}
+
+async function claudeReady(
+  bridge: ClaudeEvalBrain['bridge'],
+): Promise<'noKey' | 'notNative' | null> {
+  if (bridge.native === false) return 'notNative';
+  try {
+    const k: unknown = await bridge.hasKey();
+    const has = typeof k === 'object' && k !== null && (k as { hasKey?: unknown }).hasKey === true;
+    return has ? null : 'noKey';
+  } catch (err) {
+    const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : null;
+    return code === 'notNative' ? 'notNative' : 'noKey';
+  }
+}
+
+const addUsage = (a: ClaudeUsageDay, b: ClaudeUsageDay): ClaudeUsageDay => ({
+  requests: a.requests + b.requests,
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+  cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+  cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+});
+
+/** Runs both eval sets in order (requests, then facts). Never throws on a model failure. */
+export function runBrainEval(deps: EvalDeps | AppleEvalDeps): Promise<EvalResult>;
+export function runBrainEval(deps: ClaudeEvalDeps): Promise<ClaudeEvalResult>;
+export async function runBrainEval(
+  deps: EvalDeps | AppleEvalDeps | ClaudeEvalDeps,
+): Promise<EvalResult | ClaudeEvalResult> {
+  const brain = 'brain' in deps ? deps.brain : ({ kind: 'apple', bridge: deps.bridge } as const);
+  const { requests, facts, input, ctx, inputDeps } = evalSetup(deps);
+
+  type Asked = { a: EvalAnswer } | { ms: number; usage?: ClaudeUsageDay | undefined };
+  let ask: (text: string) => Promise<Asked>;
+  let claude: { totals: ClaudeUsageDay; nanoCents: number; estimateUsd: number } | undefined;
+
+  if (brain.kind === 'claude') {
+    const reason = await claudeReady(brain.bridge);
+    if (reason) return { ok: false, reason };
+    const estimate = await estimateClaudeEval({ ...deps, model: brain.model });
+    if (brain.confirmed !== true) return { ok: false, confirm: estimate };
+    const run = { totals: emptyUsageDay(), nanoCents: 0, estimateUsd: estimate.usd };
+    claude = run;
+    /** Cost kept in hundredths of a cent so per-reply round-ups add without float drift. */
+    const addCost = (usd: number) => (run.nanoCents += Math.round(usd * 10_000));
+    ask = async (text) => {
+      const t0 = deps.now();
+      try {
+        const a = await askClaude(brain.bridge, text, ctx, {
+          ...inputDeps,
+          usage: brain.usage,
+          now: deps.now,
+          model: brain.model,
+        });
+        const t = a.trace;
+        if (t.usage) run.totals = addUsage(run.totals, t.usage);
+        if (t.costUsd !== undefined) addCost(t.costUsd);
+        return { a };
+      } catch (err) {
+        const usage = err instanceof ClaudeAskError ? err.usage : undefined;
+        if (usage) {
+          run.totals = addUsage(run.totals, usage);
+          addCost(costEstimate(usage, brain.model));
+        }
+        return { ms: Math.max(0, deps.now() - t0), usage };
+      }
+    };
+  } else {
+    const reason = await availability(brain.bridge);
+    if (reason) return { ok: false, reason };
+    const appleDeps: AppleDeps = {
+      ...inputDeps,
+      ...(deps.windowTokens !== undefined && { windowTokens: () => deps.windowTokens }),
+    };
+    ask = async (text) => {
+      const t0 = deps.now();
+      try {
+        return { a: await askApple(brain.bridge, text, ctx, appleDeps) };
+      } catch {
+        return { ms: Math.max(0, deps.now() - t0) };
+      }
+    };
+  }
+
+  const today = input.coach.today;
   const total = requests.length + facts.items.length;
   const rows: BrainEvalRow[] = [];
   const asked: number[] = [];
   let done = 0;
   let errors = 0;
-
-  const ask = async (text: string): Promise<{ a: AppleAnswer } | { ms: number }> => {
-    const t0 = deps.now();
-    try {
-      return { a: await askApple(deps.bridge, text, ctx, appleDeps) };
-    } catch {
-      return { ms: Math.max(0, deps.now() - t0) };
-    }
-  };
 
   for (const [i, item] of requests.entries()) {
     const want = expectedCall(item, today);
@@ -379,5 +560,13 @@ export async function runBrainEval(deps: EvalDeps): Promise<EvalResult> {
     deps.onProgress?.(++done, total);
   }
 
-  return { ok: true, report: { at: deps.now(), rows, p50Ms: p50(asked), errors } };
+  const report: EvalReport = { at: deps.now(), rows, p50Ms: p50(asked), errors };
+  if (claude && brain.kind === 'claude')
+    report.claude = {
+      model: brain.model,
+      ...claude.totals,
+      costUsd: Math.ceil(claude.nanoCents / 100) / 100,
+      estimateUsd: claude.estimateUsd,
+    };
+  return { ok: true, report };
 }

@@ -2,7 +2,8 @@
  * M12 brain router: the seam slices 2 (Apple) and 3 (Claude) plug into (SPEC M12 goal 5).
  *
  * - Chips → the rules directly (source 'chip'); no model brain is checked or asked.
- * - Free text → the first brain, in BRAIN_ORDER (apple → claude → rules), whose `status()` says
+ * - Free text → the first brain, in the order read on every ask (M12 slice 3: `order` getter,
+ *   BRAIN_ORDERS: Claude first (default) / Apple first / Claude off), whose `status()` says
  *   available. A brain that is unavailable, errors, hangs or answers empty is skipped and the
  *   next one is tried; the reply then carries a one-line `note` naming who answered and why.
  * - The rules always end the list (added if missing), and if even they throw the router answers
@@ -17,6 +18,12 @@
  *   failures keep the generic "Answered by …: …" note. A status check that hangs, throws or
  *   answers junk has no `reasonId`: it gets the generic note each time and stores nothing, so a
  *   slow first check can't leave a wrong "not available on this iPhone" note for good.
+ * - M12 slice 3 (Claude): reason ids are per brain. Claude's `off` / `notNative` skip quietly;
+ *   `noKey` notes once and `capReached` once per local day (settings 'coach' → `claudeNotes`);
+ *   `offline` and Claude's errors note every time. `ask({ text, prefer: 'claude' })` (Ask Claude
+ *   instead) asks Claude first with `{ prefer }` (past the action/facts routing), still falls back,
+ *   never with a red flag and never while Claude is off. A routed answer from Apple or Claude
+ *   (`source: 'rules'`) keeps the Quick replies badge.
  *
  * Lives in src/data (not core) because it deals with async brains and timers.
  */
@@ -35,20 +42,54 @@ import type {
   CoachBrain,
 } from '../../core/types';
 import { matchIntent } from '../../core/trainer/intents';
-import type { BrainErrorCode, BrainUnavailableReason } from '../../core/types';
+import type {
+  BrainErrorCode,
+  BrainUnavailableReason,
+  ClaudeUnavailableReason,
+} from '../../core/types';
+import { usageDay } from '../../core/trainer/claude/usage';
 import { answerChip, rulesBrain } from './rules';
 import {
+  CLAUDE_STATUS,
   UNAVAILABLE_COPY,
   brainErrorCode,
+  claudeNote,
   errorNote,
+  isClaudeUnavailableReason,
   isUnavailableReason,
+  memoryClaudeNoteStore,
   memoryNoteStore,
   type BrainNoteStore,
+  type ClaudeNoteReason,
+  type ClaudeNoteStore,
   type NoteBrain,
 } from './notes';
 
-/** Free-text order. 'chip' is not a brain (it's the rules, answering a tap). */
-export const BRAIN_ORDER: readonly BrainSource[] = ['apple', 'claude', 'rules'];
+/** Which brains answer free text, in order (settings 'coach'.claude; M12-s3-q1). */
+export type BrainOrder = 'claudeFirst' | 'appleFirst' | 'claudeOff';
+
+/** Free-text orders. 'chip' is not a brain (it's the rules, answering a tap). */
+export const BRAIN_ORDERS: Readonly<Record<BrainOrder, readonly BrainSource[]>> = {
+  claudeFirst: ['claude', 'apple', 'rules'],
+  appleFirst: ['apple', 'claude', 'rules'],
+  claudeOff: ['apple', 'rules'],
+};
+
+/** Used when no getter is passed (M12-s3-q1). Main passes `brainOrderFor(coach.claude)`. */
+export const DEFAULT_BRAIN_ORDER: BrainOrder = 'claudeFirst';
+
+const isOrder = (v: unknown): v is BrainOrder =>
+  typeof v === 'string' && Object.prototype.hasOwnProperty.call(BRAIN_ORDERS, v);
+
+/** settings 'coach'.claude → the order: off or the explainer not accepted → `claudeOff`. */
+export function brainOrderFor(claude: unknown): BrainOrder {
+  if (typeof claude !== 'object' || claude === null) return 'claudeOff';
+  const c = claude as { on?: unknown; order?: unknown; explainerOkAt?: unknown };
+  const ok =
+    typeof c.explainerOkAt === 'number' && Number.isFinite(c.explainerOkAt) && c.explainerOkAt > 0;
+  if (c.on !== true || !ok) return 'claudeOff';
+  return c.order === 'appleFirst' ? 'appleFirst' : 'claudeFirst';
+}
 
 /** Most turns any brain sees (SPEC M12: "the last ~8 turns"). */
 export const MAX_TURNS = 8;
@@ -65,7 +106,14 @@ export const BRAIN_LABEL: Record<BrainSource, string> = {
   claude: 'Claude',
 };
 
-export type RouterInput = { text: string } | { chip: CoachChipId; args?: CoachArgs };
+export type RouterInput =
+  | { text: string; /** Ask Claude instead. */ prefer?: 'claude' }
+  | { chip: CoachChipId; args?: CoachArgs };
+
+/** A brain as the router calls it: Claude also takes `{ prefer }` (CoachBrain fits). */
+export type RouterBrain = Omit<CoachBrain, 'ask'> & {
+  ask(text: string, ctx: BrainContext, opts?: { prefer?: 'claude' }): Promise<BrainReply>;
+};
 
 export type RouterOptions = {
   askTimeoutMs?: number;
@@ -74,6 +122,13 @@ export type RouterOptions = {
   notes?: BrainNoteStore;
   /** Clock for the stored note times (default Date.now). */
   now?: () => number;
+  /**
+   * The free-text order, read on every ask and status (default DEFAULT_BRAIN_ORDER). A getter
+   * that throws or answers junk reads as `claudeOff`: never send when unsure.
+   */
+  order?: () => BrainOrder | Promise<BrainOrder>;
+  /** Where Claude's noKey / capReached note memory lives (default: in memory). */
+  claudeNotes?: ClaudeNoteStore;
 };
 
 export type BrainStatusLine = {
@@ -81,8 +136,8 @@ export type BrainStatusLine = {
   label: string;
   available: boolean;
   reason?: string;
-  /** Apple's reason id, when the brain gives one (drives the once-only note). */
-  reasonId?: BrainUnavailableReason;
+  /** The brain's reason id: Apple's (once-only note) or Claude's (its note policy). */
+  reasonId?: BrainUnavailableReason | ClaudeUnavailableReason;
 };
 
 /** For Settings: who answers free text now, in one line, and each brain with its reason. */
@@ -143,18 +198,21 @@ function within<T>(ms: number, run: () => Promise<T>): Promise<T> {
 
 const notAvailable = (id: BrainSource) => `${BRAIN_LABEL[id]} isn't available`;
 
-async function checkStatus(brain: CoachBrain, ms: number): Promise<BrainStatusLine> {
+async function checkStatus(brain: RouterBrain, ms: number): Promise<BrainStatusLine> {
   const base = { id: brain.id, label: BRAIN_LABEL[brain.id] };
   try {
     const s = await within(ms, () => brain.status());
     if (s.available === true) return { ...base, available: true };
     const reason = typeof s.reason === 'string' && s.reason.trim() ? s.reason.trim() : '';
     const reasonId = (s as { reasonId?: unknown }).reasonId;
+    // Reason ids are per brain: Apple and Claude both have a `notNative`.
+    const known =
+      brain.id === 'claude' ? isClaudeUnavailableReason(reasonId) : isUnavailableReason(reasonId);
     return {
       ...base,
       available: false,
       reason: reason || notAvailable(brain.id),
-      ...(isUnavailableReason(reasonId) && { reasonId }),
+      ...(known && { reasonId: reasonId as BrainUnavailableReason | ClaudeUnavailableReason }),
     };
   } catch {
     return { ...base, available: false, reason: notAvailable(brain.id) };
@@ -188,21 +246,62 @@ function helpReply(ctx: BrainContext, source: BrainSource): BrainReply {
  * The router over `brains` (any order; duplicates keep the first; the rules are added if
  * missing). Slice 1 registers `[rulesBrain]`.
  */
-export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions = {}): CoachRouter {
+export function createRouter(
+  brains: readonly RouterBrain[],
+  opts: RouterOptions = {},
+): CoachRouter {
   const askMs = opts.askTimeoutMs ?? ASK_TIMEOUT_MS;
   const statusMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
-  const byId = new Map<BrainSource, CoachBrain>();
-  for (const b of brains) if (BRAIN_ORDER.includes(b.id) && !byId.has(b.id)) byId.set(b.id, b);
+  const MODEL_IDS: readonly BrainSource[] = ['apple', 'claude', 'rules'];
+  const byId = new Map<BrainSource, RouterBrain>();
+  for (const b of brains) if (MODEL_IDS.includes(b.id) && !byId.has(b.id)) byId.set(b.id, b);
   if (!byId.has('rules')) byId.set('rules', rulesBrain);
-  const chain = BRAIN_ORDER.flatMap((id) => {
-    const b = byId.get(id);
-    return b ? [b] : [];
-  });
+
+  /** The current order (read on every ask). Junk or a failing getter → Claude off. */
+  async function currentOrder(): Promise<BrainOrder> {
+    if (!opts.order) return DEFAULT_BRAIN_ORDER;
+    try {
+      const o: unknown = await opts.order();
+      return isOrder(o) ? o : 'claudeOff';
+    } catch {
+      return 'claudeOff';
+    }
+  }
+
+  function chainFor(order: BrainOrder, prefer?: 'claude'): RouterBrain[] {
+    let ids = [...BRAIN_ORDERS[order]];
+    if (prefer === 'claude' && ids.includes('claude'))
+      ids = ['claude', ...ids.filter((id) => id !== 'claude')];
+    return ids.flatMap((id) => {
+      const b = byId.get(id);
+      return b ? [b] : [];
+    });
+  }
 
   const notes = opts.notes ?? memoryNoteStore();
+  const claudeNotes = opts.claudeNotes ?? memoryClaudeNoteStore();
   const now = opts.now ?? Date.now;
   /** Reasons noted by this router (so a failing store can't repeat the note). */
   const noted = new Set<BrainUnavailableReason>();
+  /** Claude notes shown by this router: 'noKey', or 'cap:<day>'. */
+  const claudeNoted = new Set<string>();
+
+  /** True when Claude's `reason` note should show now (once / once a day); never throws. */
+  async function claudeFirstTime(reason: ClaudeNoteReason): Promise<boolean> {
+    const day = usageDay(now());
+    const memo = reason === 'noKey' ? 'noKey' : `cap:${day}`;
+    if (claudeNoted.has(memo)) return false;
+    claudeNoted.add(memo);
+    const stored = await claudeNotes
+      .load()
+      .catch(() => ({}) as Awaited<ReturnType<typeof claudeNotes.load>>);
+    if (reason === 'noKey' ? stored.noKey !== undefined : stored.capReachedDay === day)
+      return false;
+    const next =
+      reason === 'noKey' ? { ...stored, noKey: now() } : { ...stored, capReachedDay: day };
+    await claudeNotes.save(next).catch(() => undefined);
+    return true;
+  }
 
   /** True the first time `reason` is seen (stored + remembered); never throws. */
   async function firstTime(reason: BrainUnavailableReason): Promise<boolean> {
@@ -216,6 +315,7 @@ export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions 
 
   type Miss =
     | { kind: 'plain'; text: string }
+    | { kind: 'claude'; reason: ClaudeNoteReason }
     | { kind: 'error'; code: BrainErrorCode; brain: NoteBrain }
     | { kind: 'generic'; text: string };
 
@@ -224,6 +324,7 @@ export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions 
     const generic: string[] = [];
     for (const m of misses) {
       if (m.kind === 'plain') parts.push(m.text);
+      else if (m.kind === 'claude') parts.push(claudeNote(m.reason, answered));
       else if (m.kind === 'error') parts.push(errorNote(m.code, m.brain, answered));
       else generic.push(m.text);
     }
@@ -232,16 +333,34 @@ export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions 
     return parts.length ? parts.join(' ') : undefined;
   }
 
-  async function askText(text: string, ctx: BrainContext): Promise<BrainReply> {
+  /** Claude's unavailable reason → its note per the policy (none, once, once a day, always). */
+  async function claudeMiss(reason: ClaudeUnavailableReason): Promise<Miss | null> {
+    switch (reason) {
+      case 'off':
+      case 'notNative':
+        return null;
+      case 'offline':
+        return { kind: 'error', code: 'offline', brain: 'claude' };
+      case 'noKey':
+      case 'capReached':
+        return (await claudeFirstTime(reason)) ? { kind: 'claude', reason } : null;
+    }
+  }
+
+  async function askText(text: string, ctx: BrainContext, prefer?: 'claude'): Promise<BrainReply> {
     const misses: Miss[] = [];
     const redFlag = matchIntent(text).safety === 'redFlag';
+    const chain = chainFor(await currentOrder(), prefer);
     for (const brain of chain) {
       const isRules = brain.id === 'rules';
       if (!isRules) {
         if (redFlag) continue;
         const s = await checkStatus(brain, statusMs);
         if (!s.available) {
-          if (s.reasonId) {
+          if (brain.id === 'claude' && isClaudeUnavailableReason(s.reasonId)) {
+            const miss = await claudeMiss(s.reasonId);
+            if (miss) misses.push(miss);
+          } else if (s.reasonId && isUnavailableReason(s.reasonId)) {
             if (await firstTime(s.reasonId))
               misses.push({ kind: 'plain', text: UNAVAILABLE_COPY[s.reasonId].note });
           } else misses.push({ kind: 'generic', text: s.reason ?? notAvailable(brain.id) });
@@ -249,11 +368,18 @@ export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions 
         }
       }
       try {
-        const raw = await within(askMs, () => brain.ask(text, contextFor(brain.id, ctx)));
+        const sent = contextFor(brain.id, ctx);
+        const raw = await within(askMs, () =>
+          brain.id === 'claude' && prefer === 'claude'
+            ? brain.ask(text, sent, { prefer })
+            : brain.ask(text, sent),
+        );
         if (!isAnswer(raw)) throw new Error('empty answer');
-        // 1.15.2: the Apple adapter answers change requests with the rules (route.ts); the chat
-        // badge then honestly says Quick replies. Any other claim is the brain's own id.
-        const source = brain.id === 'apple' && raw.source === 'rules' ? 'rules' : brain.id;
+        // 1.15.2 / slice 3: a model adapter answers change requests and facts on the phone
+        // (route.ts); the chat badge then honestly says Quick replies. Any other claim is the
+        // brain's own id.
+        const model = brain.id === 'apple' || brain.id === 'claude';
+        const source = model && raw.source === 'rules' ? 'rules' : brain.id;
         const reply: BrainReply = { ...raw, source };
         if (brain.id === 'claude') delete reply.usedHealth;
         const note = noteFor(misses, brain.id as NoteBrain);
@@ -292,13 +418,20 @@ export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions 
         }
       }
       try {
-        return await askText(input.text, ctx);
+        return await askText(input.text, ctx, input.prefer === 'claude' ? 'claude' : undefined);
       } catch {
         return helpReply(ctx, 'rules');
       }
     },
 
     async status() {
+      const order = await currentOrder();
+      // Claude off still shows its row (Settings), right after Apple, without being checked.
+      const ids = order === 'claudeOff' ? BRAIN_ORDERS.appleFirst : BRAIN_ORDERS[order];
+      const chain = ids.flatMap((id) => {
+        const b = byId.get(id);
+        return b ? [b] : [];
+      });
       const lines = await Promise.all(
         chain.map((b) =>
           b.id === 'rules'
@@ -307,7 +440,15 @@ export function createRouter(brains: readonly CoachBrain[], opts: RouterOptions 
                 label: BRAIN_LABEL.rules,
                 available: true,
               })
-            : checkStatus(b, statusMs),
+            : b.id === 'claude' && order === 'claudeOff'
+              ? Promise.resolve<BrainStatusLine>({
+                  id: 'claude',
+                  label: BRAIN_LABEL.claude,
+                  available: false,
+                  reason: CLAUDE_STATUS.off,
+                  reasonId: 'off',
+                })
+              : checkStatus(b, statusMs),
         ),
       );
       const first = lines.find((l) => l.available) ?? lines[lines.length - 1];
