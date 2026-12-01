@@ -1468,12 +1468,12 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Files: src/data/db.ts (next version: `clips` meta + `clipBlobs`), src/data/backup.ts (both in `LOCAL_ONLY_TABLES`), src/data/clips/store.ts(+test) (`addClip(meta, blob | fileRef)`, `listClips`, `star`, `deleteClip`, `deleteAll`, `purgeExpired(now)` = 7 days unless starred, storage-backend interface so the iPhone app passes the native store from task 16).
   - Done when: round-trip tests (fake-indexeddb), purge edges (6 d 23 h kept, 7 d deleted, starred kept), backup export has no clip rows, restore leaves clips alone, delete removes blob/file via the backend; `npm run check`.
   - Deps: 3.
-- [x] 7. [core-engineer] (done 2026-12-01) Overlay layout + copy. Tests first.
+- [ ] 7. [core-engineer] Overlay layout + copy. Tests first.
   - Files: src/core/clips/overlay.ts(+test), src/core/clips/copy.ts(+test).
   - `overlayLayout(meta, unit, settings)` → text boxes for 1080×1920 inside the safe margins (data: top 250, bottom 340, sides 64); lines: exercise name, "40 kg × 8" (or none with Show weight off), "New best" / "Clean rep" / "Hard set" / nothing for manual, the mark. Copy for the Clips screen and Settings, incl. "Clips stay on this phone. Share sends a copy only where you pick. Choosing Save Video puts it in Photos, which may sync to iCloud." Every string passes `checkCopy`; no body/Health/HR/food numbers.
   - Done when: layout tests (all boxes inside the margins, long names wrap, lb unit) + copy tests; `npm run check`.
   - Deps: 3.
-- [x] 8. [core-engineer] (done 2026-12-01) Privacy exclusions + What's New 1.19.0 + to-do topic. Tests first.
+- [ ] 8. [core-engineer] Privacy exclusions + What's New 1.19.0 + to-do topic. Tests first.
   - Files: scan tests next to the brain-context builders (rules, Apple, Claude), src/core/todo/report.ts, the devlog writer, share stats (+tests) proving no clip field or id reaches them; src/data/whatsNew/pages.ts, src/data/todos/topics.ts (+ data tests).
   - Pages: Best-rep clips (opt-in, the dot), Blur + silent, Clips screen + Share to Story, "Stays on this phone". Topic "Best-rep clips (Checkpoint M)": ask steps per the SPEC checkpoint list.
   - Done when: exclusion tests + data tests (unique ids, valid routes, `checkCopy`) pass.
@@ -2183,7 +2183,7 @@ Claude Code updates this file at the end of every task. A fresh session resumes 
   - Files: src/main.ts (if `isNative()`, lazy-import `src/native/**` and inject into voice / wake lock / haptics), src/ui/app.ts (Settings → About shows "App: native" / "On-device AI: <status>" from the task 9 probe).
   - Done when: `npm run check` + full `npm run e2e` pass unchanged; a test (script or Vitest over `dist/`) shows the web main chunk has no Capacitor plugin code; the simulator build speaks through the native route.
   - Deps: 7.
-- [x] 9. [ios-engineer] (done 2026-12-01) Foundation Models **availability probe only** (de-risks M10 phase B; the brain itself is phase B).
+- [ ] 9. [ios-engineer] Foundation Models **availability probe only** (de-risks M10 phase B; the brain itself is phase B).
   - Files: ios/App/App/Plugins/GymBrain/GymBrainPlugin.swift (`availability()` → `available | deviceNotEligible | appleIntelligenceNotEnabled | modelNotReady | unsupported`, plus `supportedLanguages`), src/native/gymBrain.ts(+test).
   - Done when: XCTest passes; on his phone (task 10) Settings shows the status and whether Thai is supported (feeds M10-q5).
   - Deps: 5.
