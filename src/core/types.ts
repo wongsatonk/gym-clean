@@ -735,7 +735,16 @@ export type BrainUnavailableReason =
 
 /** A failed `respond` call, mapped from Apple's error families. */
 export type BrainErrorCode =
-  'guardrail' | 'contextTooLong' | 'unsupportedLanguage' | 'timeout' | 'other';
+  | 'guardrail'
+  | 'contextTooLong'
+  | 'unsupportedLanguage'
+  | 'timeout'
+  | 'other'
+  // M12 slice 3 (Claude, docs/ios-setup.md "Slice 3 API notes"): 401/403, 429, 500/529, no network.
+  | 'auth'
+  | 'rateLimited'
+  | 'busy'
+  | 'offline';
 
 /** A tool call the model made (recorded, never applied without a tap). */
 export type ToolCall = { name: string; args: Record<string, unknown> };
@@ -759,6 +768,52 @@ export type CoachSettings = CoachDecisionSettings & {
   speakReplies?: 'mic' | 'always' | 'off';
   /** When each plain "quick replies" note was shown (once per reason). */
   brainNotes?: Partial<Record<BrainUnavailableReason, number>>;
+  /** M12 slice 3: the opt-in Claude coach. Never holds the key (that lives in the iPhone Keychain). */
+  claude?: ClaudeSettings;
+  /** When each Claude note was last shown (noKey once; capReached once a day). */
+  claudeNotes?: Partial<Record<ClaudeUnavailableReason, number>>;
+};
+
+// ---- M12 slice 3: Claude coach, the user's own key ----
+
+/** Model ids, checked 2026-12-01 (docs/ios-setup.md "Slice 3 API notes"). */
+export type ClaudeModelId = 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude-opus-5-5';
+
+export type ClaudeSettings = {
+  on: boolean;
+  model: ClaudeModelId;
+  dailyCap: 10 | 30 | 60;
+  order: 'claudeFirst' | 'appleFirst';
+  /** When the user tapped "I understand" on the What is sent explainer. */
+  explainerOkAt?: number;
+};
+
+export type ClaudeUsageDay = {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+};
+
+/** settings 'claudeUsage' (counts only; backed up). Keys are local days YYYY-MM-DD. */
+export type ClaudeUsage = { days: Record<string, ClaudeUsageDay> };
+
+export type ClaudeUnavailableReason = 'off' | 'notNative' | 'noKey' | 'offline' | 'capReached';
+
+/**
+ * Native GymClaude plugin. The plugin adds the key itself; JS can save, replace or remove it
+ * but never read it back. `send` posts `body` to the one fixed Anthropic URL.
+ */
+export type GymClaudeBridge = {
+  hasKey(): Promise<{ hasKey: boolean; savedAt?: number }>;
+  setKey(key: string): Promise<void>;
+  removeKey(): Promise<void>;
+  testKey(): Promise<{ ok: true } | { ok: false; code: BrainErrorCode }>;
+  send(
+    body: string,
+    timeoutMs: number,
+  ): Promise<{ status: number; body: string } | { status: 0; code: BrainErrorCode }>;
 };
 
 export type ReminderKind = 'session' | 'missedDay' | 'sundayRecap';

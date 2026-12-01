@@ -76,6 +76,11 @@ export const ERROR_NOTE: Record<BrainErrorCode, string> = {
   unsupportedLanguage: '{brain} answers in English only, so {who} answered.',
   timeout: '{brain} took too long, so {who} answered.',
   other: "{brain} didn't answer, so {who} did.",
+  // M12 slice 3 (Claude). Task 11 may refine the wording.
+  auth: "Your {brain} key isn't working, so {who} answered. Check it in Settings > Claude coach.",
+  rateLimited: '{brain} is busy right now, so {who} answered.',
+  busy: '{brain} is busy right now, so {who} answered.',
+  offline: 'No internet, so {who} answered.',
 };
 
 /** The error note for `code` when `failed` couldn't answer and `answered` did. */
