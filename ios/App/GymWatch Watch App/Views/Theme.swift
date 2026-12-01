@@ -13,8 +13,16 @@ enum Theme {
     static let text: CGFloat = 20
     static let bigNumber: CGFloat = 64
     static let buttonHeight: CGFloat = 56
+    /// Trimmed off the top and bottom of a big number's line box (digits have no descenders).
+    static let numberTrim: CGFloat = 12
+    /// The primary button's gap to the screen's bottom edge (it sits in the bottom safe area).
+    static let buttonBottomGap: CGFloat = 2
+    /// How far a button screen's content starts above the top safe-area line: the empty band
+    /// under the clock (the safe area is 46 pt on 41 mm and 53 pt on 46 mm; the clock ends
+    /// near 28 / 32 pt).
+    static let topReclaim: CGFloat = 18
 
-    static func body(_ weight: Font.Weight = .regular) -> Font { .system(size: text, weight: weight) }
+    static func body(_ weight: Font.Weight = .regular) -> Font { .system(size: text, weight: weight).leading(.tight) }
     static var number: Font { .system(size: bigNumber, weight: .bold, design: .rounded).monospacedDigit() }
 }
 
@@ -166,21 +174,30 @@ struct SetLines: View {
 }
 
 /// A screen whose content scrolls above one pinned big button (always on screen, ≥ 56 pt).
+/// The content is clipped above the button (never under it). To fit each screen's key status
+/// line above the button without scrolling on a 41 mm watch, the screen uses two bands the
+/// system otherwise leaves empty: the bottom edge (the button sits there) and the gap between
+/// the clock and the top safe-area line (`topReclaim`; the clock stays clear).
 struct ButtonScreen<Content: View, Bottom: View>: View {
     private static var end: String { "end" }
     @ViewBuilder let content: Content
     @ViewBuilder let button: Bottom
 
     var body: some View {
-        VStack(spacing: 4) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    content.frame(maxWidth: .infinity, alignment: .leading)
-                    Color.clear.frame(height: 1).id(Self.end)
+        GeometryReader { geo in
+            VStack(spacing: 2) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content.frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(height: 1).id(Self.end)
+                    }
+                    .clipped()
+                    .onAppear { if PreviewPage.scrollToEnd { proxy.scrollTo(Self.end, anchor: .bottom) } }
                 }
-                .onAppear { if PreviewPage.scrollToEnd { proxy.scrollTo(Self.end, anchor: .bottom) } }
+                button.padding(.bottom, Theme.buttonBottomGap)
             }
-            button
+            .padding(.top, max(0, geo.safeAreaInsets.top - Theme.topReclaim))
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
         }
     }
 }
