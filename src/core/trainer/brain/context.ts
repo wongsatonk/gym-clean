@@ -33,6 +33,13 @@
  * context gets 6,000 characters (`contextBudgetChars`): the same sum is then ~4,870 tokens, well
  * under 8,192, and under BIG_WINDOW.maxPromptTokens so prefill stays fast; we don't fill the
  * window just because it's there. An unknown window keeps the 4,096 arithmetic.
+ *
+ * M12 slice 3 (Claude request builder, claude/request.ts): `budgetChars` sets the budget outright
+ * (wins over `windowTokens`), `turns: false` leaves the chat turns out (Claude gets them as
+ * messages), and `brain: 'claude'` never carries the intake's own-words goal (M12-s3-q5: goal
+ * kind + lift goals only). `sections` tags every line of `text` with what it is (the
+ * CLAUDE_SENDS ids, plus `health` for Apple's card reasons), in order; joined with "\n" they
+ * are exactly `text`.
  */
 import type {
   BodyArea,
@@ -107,7 +114,19 @@ export type ContextOpts = {
   appleCardReasons?: boolean | undefined;
   /** The model's context window in tokens, as the bridge reports it (1.15.2). */
   windowTokens?: number | undefined;
+  /** Slice 3: the budget in characters; wins over `windowTokens`. */
+  budgetChars?: number | undefined;
+  /** Slice 3: false = no chat turns in the text (Claude sends them as messages). */
+  turns?: boolean | undefined;
 };
+
+/** What a context line is (claude/sends.ts CLAUDE_SENDS ids, plus Apple's card reasons). */
+export type ContextSectionId =
+  'plan' | 'planChanges' | 'scores' | 'food' | 'goals' | 'topSets' | 'messages' | 'health';
+
+export type ContextSection = { id: ContextSectionId; text: string };
+
+type Line = { id: ContextSectionId; text: string | null };
 
 const SHORT_DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const dayText = (date: string) =>
@@ -270,9 +289,9 @@ function finishedSets(ctx: CoachContext): SetLog[] {
   return (ctx.sets ?? []).filter((s) => done.has(s.sessionId) && s.warmup !== true);
 }
 
-function goalLines(input: BrainInput): string[] {
+function goalLines(input: BrainInput, ownWords: boolean): string[] {
   const lines: string[] = [];
-  const own = input.goalText?.trim();
+  const own = ownWords ? input.goalText?.trim() : undefined;
   const kind = input.goalKind ? GOAL_KIND[input.goalKind] : '';
   if (own || kind) lines.push(`Goal: ${[kind, own].filter(Boolean).join(': ')}.`);
   const ctx = input.coach;
@@ -341,13 +360,19 @@ function numberFree(text: string): string {
     .join(' ');
 }
 
+/** A chat turn's text with check-in recap sentences cut and spaces squeezed (also request.ts). */
+export function cleanTurnText(text: string): string {
+  // ' ', not '': the match eats the space after it ("sessions. You rated …. Nice" → "sessions. Nice").
+  return text.replace(CHECK_IN_SENTENCE, ' ').replace(/\s+/g, ' ').trim();
+}
+
 function turnLines(turns: readonly ChatMessage[], healthOk: boolean, n: number): string[] {
   const kept = turns.filter(
     (t) => t.card?.kind !== 'checkIn' && (healthOk || t.usedHealth !== true),
   );
   return kept.slice(-n).flatMap((t) => {
     const raw = t.usedHealth === true ? numberFree(t.text) : t.text;
-    const text = raw.replace(CHECK_IN_SENTENCE, '').replace(/\s+/g, ' ').trim();
+    const text = cleanTurnText(raw);
     if (text === '') return [];
     const cut = text.length > TURN_MAX_CHARS ? `${text.slice(0, TURN_MAX_CHARS - 1)}…` : text;
     return [`${t.role === 'user' ? 'User' : 'Coach'}: ${cut}`];
@@ -357,48 +382,66 @@ function turnLines(turns: readonly ChatMessage[], healthOk: boolean, n: number):
 export function serializeContext(
   input: BrainInput,
   opts: ContextOpts,
-): { text: string; usedHealth: boolean } {
+): { text: string; usedHealth: boolean; sections: ContextSection[] } {
   const ctx = input.coach;
   const healthOk = opts.brain === 'apple' && opts.appleCardReasons !== false;
-  const budget = contextBudgetChars(opts.windowTokens);
+  const budget = opts.budgetChars ?? contextBudgetChars(opts.windowTokens);
+  const withTurns = opts.turns !== false;
   const reasons = healthOk && input.lighterCard ? reasonLines(input.lighterCard) : [];
   const plan = planLine(ctx);
-  const all = [
-    `Today ${ctx.today} ${SHORT_DAY[weekdayOf(ctx.today)] ?? ''}. Weights in ${ctx.unit}.`,
-    ...planLines(ctx),
-    ...stateLines(ctx),
-    plan,
-    scoreLine(ctx),
-    fuelLine(ctx),
-    ...goalLines(input),
-    reasons.length > 0 ? `Lighter today? card: ${reasons.join(' ')}` : null,
-  ].filter((l): l is string => l !== null && l !== '');
-  const fixed = (withPlan: boolean) => (withPlan ? all : all.filter((l) => l !== plan));
+  const tag = (id: ContextSectionId) => (text: string | null) => ({ id, text });
+  const all: Line[] = [
+    tag('plan')(
+      `Today ${ctx.today} ${SHORT_DAY[weekdayOf(ctx.today)] ?? ''}. Weights in ${ctx.unit}.`,
+    ),
+    ...planLines(ctx).map(tag('plan')),
+    ...stateLines(ctx).map(tag('planChanges')),
+    tag('plan')(plan),
+    tag('scores')(scoreLine(ctx)),
+    tag('food')(fuelLine(ctx)),
+    ...goalLines(input, opts.brain !== 'claude').map(tag('goals')),
+    tag('health')(reasons.length > 0 ? `Lighter today? card: ${reasons.join(' ')}` : null),
+  ];
+  const fixed = (withPlan: boolean) =>
+    withPlan ? all : all.filter((l) => !(l.id === 'plan' && l.text === plan));
   const tops = topSets(ctx);
 
-  const build = (perExercise: number, turns: number, withPlan = true) => {
-    const chat = turnLines(input.turns, healthOk, turns);
+  const build = (perExercise: number, turns: number, withPlan = true): ContextSection[] => {
+    const chat = withTurns ? turnLines(input.turns, healthOk, turns) : [];
     return [
       ...fixed(withPlan),
-      topLine(tops, perExercise),
-      ...(chat.length > 0 ? ['Chat so far:', ...chat] : []),
-    ]
-      .filter((l): l is string => l !== null)
-      .join('\n');
+      tag('topSets')(topLine(tops, perExercise)),
+      ...(chat.length > 0 ? ['Chat so far:', ...chat] : []).map(tag('messages')),
+    ].filter((l): l is ContextSection => l.text !== null && l.text !== '');
   };
+  const join = (lines: readonly ContextSection[]) => lines.map((l) => l.text).join('\n');
 
   const tries: [number, number, boolean?][] = [];
   for (let k = MAX_TOP_PER_EXERCISE; k >= 2; k--) tries.push([k, MAX_TURNS]);
   for (let t = MAX_TURNS - 2; t >= 2; t -= 2) tries.push([2, t]);
   tries.push([1, 2], [1, 0], [0, 0], [0, 0, false]);
+  let lines: ContextSection[] = [];
   let text = '';
   for (const [k, t, withPlan] of tries) {
-    text = build(k, t, withPlan);
+    lines = build(k, t, withPlan);
+    text = join(lines);
     if (text.length <= budget) break;
   }
   if (text.length > budget) {
     const cut = text.slice(0, budget);
     text = cut.slice(0, Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('; '), 0)) || cut;
   }
-  return { text, usedHealth: reasons.length > 0 && text.includes('Lighter today? card:') };
+  // The sections of what is left (a hard cut may end inside a line).
+  const sections: ContextSection[] = [];
+  let at = 0;
+  for (const l of lines) {
+    if (at >= text.length && sections.length > 0) break;
+    sections.push({ id: l.id, text: text.slice(at, at + l.text.length) });
+    at += l.text.length + 1;
+  }
+  return {
+    text,
+    usedHealth: reasons.length > 0 && text.includes('Lighter today? card:'),
+    sections,
+  };
 }

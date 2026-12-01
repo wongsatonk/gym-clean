@@ -645,3 +645,106 @@ describe('plan line (M13c task 6b: the coach knows the plan)', () => {
     expect(text).not.toMatch(/Top sets/);
   });
 });
+
+// M12 slice 3 task 4: the options the Claude request builder uses. Apple calls pass neither, so
+// every case above is Apple's behaviour unchanged.
+describe('Claude options: budgetChars, turns: false, sections (slice 3)', () => {
+  const SECTION_IDS = [
+    'plan',
+    'planChanges',
+    'scores',
+    'food',
+    'goals',
+    'topSets',
+    'messages',
+    'health',
+  ];
+
+  it('budgetChars overrides the window budget (bigger keeps all 4 top sets per exercise)', () => {
+    const small = serializeContext(input(), { brain: 'claude' });
+    expect(small.text.length).toBeLessThanOrEqual(CONTEXT_BUDGET_CHARS);
+    const big = serializeContext(input(), { brain: 'claude', budgetChars: 8000, turns: false });
+    expect(big.text.length).toBeLessThanOrEqual(8000);
+    expect(big.text.length).toBeGreaterThan(CONTEXT_BUDGET_CHARS);
+    expect(big.text).toMatch(/Top sets \(4 weeks, oldest first\)/);
+    // budgetChars also wins over a reported window.
+    const tiny = serializeContext(input(), {
+      brain: 'claude',
+      budgetChars: 1200,
+      windowTokens: 8192,
+    });
+    expect(tiny.text.length).toBeLessThanOrEqual(1200);
+  });
+
+  it('turns: false leaves every chat turn out, even with room to spare', () => {
+    const { text, sections } = serializeContext(input(), {
+      brain: 'claude',
+      budgetChars: 20_000,
+      turns: false,
+    });
+    expect(text).not.toContain('Chat so far:');
+    expect(text).not.toMatch(/Question number|Answer number/);
+    expect(sections.map((s) => s.id)).not.toContain('messages');
+    const withTurns = serializeContext(input(), { brain: 'claude', budgetChars: 20_000 });
+    expect(withTurns.text).toContain('Chat so far:');
+  });
+
+  it("Claude never gets the intake's own-words goal (M12-s3-q5): goal kind + lift goals only", () => {
+    const own = 'Get stronger and keep training 5 days a week';
+    const c = serializeContext(input({ goalKind: 'strength', goalText: own }), {
+      brain: 'claude',
+      budgetChars: 8000,
+      turns: false,
+    });
+    expect(c.text).not.toContain(own);
+    expect(c.text).toContain('Goal: get stronger.');
+    expect(c.text).toContain('Dumbbell bench 30 kg for 5');
+    const noKind = serializeContext(input({ goalText: own }), {
+      brain: 'claude',
+      budgetChars: 8000,
+    });
+    expect(noKind.text).not.toContain(own);
+    expect(noKind.text).not.toMatch(/^Goal:/m);
+    // Apple keeps it (unchanged, see 'includes goal text and lift-goal progress only').
+    expect(serializeContext(input({ goalText: own }), { brain: 'apple' }).text).toContain(own);
+  });
+
+  it('sections tile the text exactly, each with a known id', () => {
+    for (const opts of [
+      { brain: 'apple' as const },
+      { brain: 'apple' as const, appleCardReasons: true },
+      { brain: 'claude' as const, budgetChars: 8000, turns: false as const },
+      { brain: 'claude' as const },
+    ]) {
+      const r = serializeContext(input({ goalKind: 'muscle' }), opts);
+      expect(r.sections.map((s) => s.text).join('\n'), JSON.stringify(opts)).toBe(r.text);
+      for (const s of r.sections) expect(SECTION_IDS, s.text).toContain(s.id);
+    }
+  });
+
+  it('tags lines by what they are', () => {
+    const r = serializeContext(input({ goalKind: 'muscle' }), {
+      brain: 'apple',
+      budgetChars: 20_000,
+    });
+    const idOf = (start: string) => r.sections.find((s) => s.text.startsWith(start))?.id;
+    expect(idOf('Today 2026-11-11')).toBe('plan');
+    expect(idOf("Today's plan:")).toBe('plan');
+    expect(idOf('Next 7 days:')).toBe('plan');
+    expect(idOf('Plan:')).toBe('plan');
+    expect(idOf('Fuel today:')).toBe('food');
+    expect(idOf('Goal:')).toBe('goals');
+    expect(idOf('Lift goals:')).toBe('goals');
+    expect(idOf('Top sets')).toBe('topSets');
+    expect(idOf('Chat so far:')).toBe('messages');
+    expect(idOf('User: ')).toBe('messages');
+    expect(idOf('Lighter today? card:')).toBe('health');
+    expect(idOf('This week:')).toBe('scores');
+  });
+
+  it('a hard cut keeps the sections in step with the text', () => {
+    const r = serializeContext(input(), { brain: 'claude', budgetChars: 90, turns: false });
+    expect(r.text.length).toBeLessThanOrEqual(90);
+    expect(r.sections.map((s) => s.text).join('\n')).toBe(r.text);
+  });
+});

@@ -15,41 +15,106 @@
  * mostly sees open chat; when one still asks for a change, the tool rule comes first.
  *
  * Kept short: the text is part of every Apple session's 4,096-token window (context.ts BUDGET).
+ *
+ * M12 slice 3: `brain: 'claude'` gives Claude's persona (own cap CLAUDE_INSTRUCTIONS_MAX_CHARS);
+ * the default stays Apple's 1.17.0 text byte for byte (sha256-pinned in the test). Both carry
+ * SAFETY_LINES verbatim.
  */
 import { HELP_TEXT, REFERRAL_LINE, SAY_MAX_WORDS, SPOKEN_MAX_WORDS } from '../replies';
 import type { CoachPhase } from '../coach';
 
-/** Upper bound for any variant (tested; counted in context.ts BUDGET). */
+/** Upper bound for any Apple variant (tested; counted in context.ts BUDGET). */
 export const INSTRUCTIONS_MAX_CHARS = 1000;
+
+/**
+ * M12 slice 3: Claude's own cap (provisional). Claude's window is far bigger; the text stays
+ * short anyway so it reads like one coach, and it is the cached block (request.ts), so it holds
+ * no dates or numbers that change.
+ */
+export const CLAUDE_INSTRUCTIONS_MAX_CHARS = 3000;
 
 export type InstructionOpts = {
   phase: CoachPhase;
   /** The coach voice in Settings; 'drill' = the drill-sergeant persona. */
   voice: 'calm' | 'drill';
+  /** M12 slice 3: which model reads it. Default 'apple' (the 1.17.0 text, byte for byte). */
+  brain?: 'apple' | 'claude';
 };
+
+// 1.15.2: first, so it wins over the persona (1.15.0 eval: 75 of 109 changes got words only).
+const TOOL_FIRST =
+  'If the message asks to change the plan, a session, an exercise or food, call the matching tool first; never answer a change request with words only.';
+const DIAGNOSE =
+  'Never diagnose, name a condition, suggest treatment or medicine, or call anything safe. No promises.';
+const REFERRAL = `If they mention pain or discomfort, start with: "${REFERRAL_LINE}"`;
+const OFF_TOPIC = `Off-topic? Say "${HELP_TEXT}" and stop.`;
+// sanitizeReply swaps any reply with these words (the 1.15.0 eval's "safe" misses).
+const BANNED = 'Never say definitely, promise or guarantee.';
+const IDS = 'Ids use _ for spaces; dates YYYY-MM-DD.';
+const CLARIFY = 'Unclear? Ask one short question, like "Shoulder or elbow?"';
+const DO_DAY = 'Another plan day today: doDayToday.';
+const MID_WORKOUT = 'Mid-workout: only ease, lighten or swap.';
+const DRILL = 'Say the first sentence like a tough, funny drill sergeant. No insults.';
+const PARTNER = 'Be a warm training partner: plain words, "we", build on what they said. No lists.';
+
+/** The M10 safety lines: verbatim in every brain's instructions (tested). */
+export const SAFETY_LINES: readonly string[] = Object.freeze([
+  DIAGNOSE,
+  REFERRAL,
+  OFF_TOPIC,
+  BANNED,
+]);
+
+const lengthLine = (words: number) =>
+  `English, at most 4 short sentences. The first is spoken: at most ${words} words.`;
+
+function appleLines(phase: CoachPhase, words: number): string[] {
+  const lines = [
+    TOOL_FIRST,
+    'You are a strength coach. Use the context, earlier turns and read tools. Never make up numbers.',
+    "Never ask to confirm or say it's done: they tap Apply. No tool fits? Say you can't change that; offer the closest.",
+    DO_DAY,
+    CLARIFY,
+    lengthLine(words),
+    DIAGNOSE,
+    REFERRAL,
+    OFF_TOPIC,
+    IDS,
+    BANNED,
+  ];
+  if (phase === 'workout') lines.push(MID_WORKOUT);
+  return lines;
+}
+
+/**
+ * M12 slice 3 task 5: Claude builds on the 1.15.0 persona with more room: a human personal
+ * trainer, the same tool and safety rules. Facts come from the context block and the look-ups
+ * (read results) inlined after it (request.ts).
+ */
+function claudeLines(phase: CoachPhase, words: number): string[] {
+  const lines = [
+    TOOL_FIRST,
+    'You are a personal trainer chatting with someone in their gym app. Talk like a real person: warm, plain words, and use their own words back. Build on the earlier turns.',
+    'Every change to the plan, a session, an exercise or food happens only through a tool call, and they tap Apply to make it. Never promise, confirm or say a change is done in your text, and never ask "Shall I proceed?"',
+    "No tool fits? Say you can't change that; offer the closest.",
+    DO_DAY,
+    "Take facts only from the context and the look-ups below it. Never make up numbers, dates or exercises; if something is not there, say you don't have it.",
+    'Unclear or something missing? Ask one short question, like "Shoulder or elbow?"',
+    lengthLine(words),
+    DIAGNOSE,
+    REFERRAL,
+    OFF_TOPIC,
+    BANNED,
+    IDS,
+  ];
+  if (phase === 'workout') lines.push(MID_WORKOUT);
+  return lines;
+}
 
 export function brainInstructions(opts: InstructionOpts): string {
   const words = opts.phase === 'workout' ? SAY_MAX_WORDS : SPOKEN_MAX_WORDS;
-  const lines = [
-    // 1.15.2: first, so it wins over the persona (1.15.0 eval: 75 of 109 changes got words only).
-    'If the message asks to change the plan, a session, an exercise or food, call the matching tool first; never answer a change request with words only.',
-    'You are a strength coach. Use the context, earlier turns and read tools. Never make up numbers.',
-    "Never ask to confirm or say it's done: they tap Apply. No tool fits? Say you can't change that; offer the closest.",
-    'Another plan day today: doDayToday.',
-    'Unclear? Ask one short question, like "Shoulder or elbow?"',
-    `English, at most 4 short sentences. The first is spoken: at most ${words} words.`,
-    'Never diagnose, name a condition, suggest treatment or medicine, or call anything safe. No promises.',
-    `If they mention pain or discomfort, start with: "${REFERRAL_LINE}"`,
-    `Off-topic? Say "${HELP_TEXT}" and stop.`,
-    'Ids use _ for spaces; dates YYYY-MM-DD.',
-    // sanitizeReply swaps any reply with these words (the 1.15.0 eval's "safe" misses).
-    'Never say definitely, promise or guarantee.',
-  ];
-  if (opts.phase === 'workout') lines.push('Mid-workout: only ease, lighten or swap.');
-  lines.push(
-    opts.voice === 'drill'
-      ? 'Say the first sentence like a tough, funny drill sergeant. No insults.'
-      : 'Be a warm training partner: plain words, "we", build on what they said. No lists.',
-  );
+  const lines =
+    opts.brain === 'claude' ? claudeLines(opts.phase, words) : appleLines(opts.phase, words);
+  lines.push(opts.voice === 'drill' ? DRILL : PARTNER);
   return lines.join('\n');
 }

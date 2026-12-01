@@ -13,9 +13,16 @@
  * - once a day (settings 'claudeOffer' `lastShownDate`; the caller saves `claudeOfferShown(today)`
  *   when the card shows, and on Not now).
  *
- * No request, client or key exists behind the card in 1.16.0: its only actions are "Tell me when
- * it's ready" (`coach.claudeWanted = 'yes'`) and Not now. imports.test.ts proves this module's
- * graph reaches no fetch, no native bridge and no brain request code.
+ * Slice 3 (task 4b, Decision "M12 slice 3 answers" planner call (b)): the card is the way in to
+ * the Claude coach, so it also needs the Claude state (`claude`). It shows only for `notSetUp`
+ * (iPhone app, Claude off or no key saved). `available` (Claude answered, or **Ask Claude
+ * instead** covers it), `unavailable` (offline, daily limit used up, an error: the router's note
+ * says why) and `notNative` (the PWA: Claude is iPhone only, M12-s3-q2) never show it. Its button
+ * is now **Set up Claude coach** (`setUp`: opens Settings → Claude coach, where the explainer and
+ * I understand come before anything is sent); Not now stays.
+ *
+ * No request, client or key exists behind the card: imports.test.ts proves this module's graph
+ * reaches no fetch, no native bridge and no brain request code.
  */
 import { HELP_TEXT } from '../replies';
 import type { CoachPhase, CoachResponse } from '../coach';
@@ -32,8 +39,21 @@ export type ClaudeOfferOutcome =
   | 'couldntDo'
   | 'redFlag';
 
+/** Where the Claude coach stands for this reply (main computes it; slice 3). */
+export type ClaudeOfferState =
+  /** iPhone app, Claude switched off or no key saved: the only state that shows the card. */
+  | 'notSetUp'
+  /** On, a key saved, online, under the daily limit. */
+  | 'available'
+  /** Set up but not usable now: offline, the daily limit reached, or an error. */
+  | 'unavailable'
+  /** The PWA: Claude is iPhone only. */
+  | 'notNative';
+
 export type ClaudeOfferInput = {
   outcome: ClaudeOfferOutcome;
+  /** Missing reads as `notSetUp` (the 1.17.0 behaviour) until main passes it (task 19). */
+  claude?: ClaudeOfferState;
   claudeWanted: CoachDecisionSettings['claudeWanted'];
   offer: ClaudeOffer | undefined;
   /** Local YYYY-MM-DD. */
@@ -41,7 +61,21 @@ export type ClaudeOfferInput = {
   phase: CoachPhase;
 };
 
-export type ClaudeOfferSkip = 'answered' | 'redFlag' | 'midWorkout' | 'declined' | 'shownToday';
+export type ClaudeOfferSkip =
+  | 'answered'
+  | 'redFlag'
+  | 'claudeReady'
+  | 'claudeUnavailable'
+  | 'notNative'
+  | 'midWorkout'
+  | 'declined'
+  | 'shownToday';
+
+const STATE_SKIP: Record<Exclude<ClaudeOfferState, 'notSetUp'>, ClaudeOfferSkip> = {
+  available: 'claudeReady',
+  unavailable: 'claudeUnavailable',
+  notNative: 'notNative',
+};
 
 export type ClaudeOfferDecision = { show: true } | { show: false; why: ClaudeOfferSkip };
 
@@ -56,6 +90,8 @@ export function claudeOfferFor(input: ClaudeOfferInput): ClaudeOfferDecision {
   const { outcome } = input;
   if (outcome === 'redFlag') return { show: false, why: 'redFlag' };
   if (outcome === 'answered') return { show: false, why: 'answered' };
+  const claude = input.claude ?? 'notSetUp';
+  if (claude !== 'notSetUp') return { show: false, why: STATE_SKIP[claude] };
   if (input.phase === 'workout') return { show: false, why: 'midWorkout' };
   if (input.claudeWanted === 'no') return { show: false, why: 'declined' };
   const last = input.offer?.lastShownDate;
@@ -101,6 +137,11 @@ export const CLAUDE_OFFER = Object.freeze({
   sendsHead: 'What would be sent',
   neverHead: 'Never sent',
   keyNote: "Your key isn't set up yet.",
+  /** Slice 3: opens Settings → Claude coach (explainer + I understand before anything is sent). */
+  setUp: 'Set up Claude coach',
+  /**
+   * @deprecated 1.16.0's button; claudeOfferCard.ts moves to `setUp` in task 15b, then this goes.
+   */
   wanted: "Tell me when it's ready",
   dismiss: 'Not now',
 });
