@@ -6,11 +6,11 @@
 // X to which day?") open the tab with their chip already sent; the Pause sheet shows the same
 // thread as a compact chat with the workout chips only; nothing to type during a set; a red flag mid-workout is the one line that is spoken.
 // Replies on the tab are shown, never spoken. No request leaves the dev server (route-asserted).
-// M13c task 18: a question the phone's coach can't answer → the "Claude could help with this"
-// card (both lists, "Your key isn't set up yet."); Set up Claude coach (slice 3 task 15b; until
-// main wires `onClaudeSetUp` in task 19 it still reaches the old handler that stores coach
-// claudeWanted 'yes'), Not now stores nothing but the date; once a day; never after "no"; no request
-// to any host but the page's (the card sends nothing: no Claude client exists in 1.16.0).
+// M13c task 18 / M12 slice 3: a question the phone's coach can't answer → the "Claude could help
+// with this" card (both lists, "Your key isn't set up yet."), in the iPhone app only (fake native
+// plugins: Apple not available, Claude not set up) and never in the web app. Set up Claude coach
+// opens Settings → Claude coach (nothing stored, nothing sent); Not now stores nothing but the
+// date; once a day; never after "no"; no request to any host but the page's.
 import { expect, test, type Page } from './fixtures';
 import {
   MIN,
@@ -29,6 +29,7 @@ import {
   revealNotice,
 } from './app.helpers';
 import { openPause } from './workout.helpers';
+import { claudeState, installGymBrain, installGymClaude } from './native-fakes';
 
 const RED_FLAG = 'Stop the workout for today and get checked by a doctor.';
 
@@ -307,6 +308,17 @@ async function askCoach(page: Page, text: string) {
   await expect(bubbles(page, 'user').last()).toContainText(text);
 }
 
+/**
+ * The iPhone app (fake plugins): Apple's model not available on this phone, so quick replies
+ * answer; Claude not set up (off, no key), so the card offers setting it up.
+ */
+async function openIPhoneApp(page: Page) {
+  await installGymBrain(page, { availability: { available: false, reason: 'deviceNotEligible' } });
+  await installGymClaude(page);
+  await openApp(page, at(18, 18));
+  await expect.poll(async () => (await claudeState(page)).calls).toContain('hasKey');
+}
+
 /** Both lists exactly as core's CLAUDE_SENDS / CLAUDE_NEVER_SENDS (read from the page's modules). */
 async function expectBothLists(page: Page) {
   const lists = await page.evaluate(async () => {
@@ -335,7 +347,7 @@ test('Claude card: an off-topic question → the card with both lists → Set up
 }, testInfo) => {
   const offsite = await guardNetwork(page);
   const { requests, errors } = record(page);
-  await openApp(page, at(18, 18));
+  await openIPhoneApp(page);
   await goCoach(page);
 
   await askCoach(page, OFF_TOPIC);
@@ -378,11 +390,19 @@ test('Claude card: an off-topic question → the card with both lists → Set up
   // Shown today: saved so it shows once a day.
   await expect.poll(() => getSetting(page, 'claudeOffer')).toEqual({ lastShownDate: '2026-11-18' });
 
+  // Set up Claude coach → Settings → Claude coach (off: What is sent + Turn on). Nothing is stored
+  // and nothing is sent by the tap.
   await wanted.click();
+  const claudeSettings = page.locator('main[data-screen="claude-settings"]');
+  await expect(claudeSettings).toHaveAttribute('data-claude-state', 'off');
+  await expect(claudeSettings.locator('[data-claude-what]')).toContainText('What is sent');
+  const coachRow = (await getSetting(page, 'coach')) as
+    { claudeWanted?: string; claude?: { on?: boolean } } | undefined;
+  expect(coachRow?.claudeWanted).toBeUndefined();
+  expect(coachRow?.claude?.on).not.toBe(true);
+  await claudeSettings.locator('[data-back]').first().click();
+  await goCoach(page);
   await expect(claudeCard(page)).toHaveCount(0);
-  await expect
-    .poll(() => getSetting(page, 'coach'))
-    .toEqual(expect.objectContaining({ claudeWanted: 'yes' }));
 
   // Once a day: another question the coach can't answer → no second card, also after a reload.
   await askCoach(page, 'Who won the football last night?');
@@ -394,7 +414,9 @@ test('Claude card: an off-topic question → the card with both lists → Set up
   await expect(bubbles(page, 'user').last()).toContainText('football');
   await expect(claudeCard(page)).toHaveCount(0);
 
-  // Shown, never spoken; nothing left the page's own host.
+  // Shown, never spoken; nothing left the page's own host; the Claude plugin was only asked
+  // whether a key is saved.
+  expect((await claudeState(page)).calls.filter((c) => c !== 'hasKey')).toEqual([]);
   expect(await page.evaluate(() => window.__spoken)).toEqual([]);
   expect(offDevice(requests, baseURL)).toEqual([]);
   expect(offsite).toEqual([]);
@@ -407,7 +429,7 @@ test('Claude card: Not now saves only the date; it comes back the next day; neve
 }) => {
   const offsite = await guardNetwork(page);
   const { requests, errors } = record(page);
-  await openApp(page, at(18, 18));
+  await openIPhoneApp(page);
   await goCoach(page);
 
   // A real answer gets no card.
@@ -442,6 +464,24 @@ test('Claude card: Not now saves only the date; it comes back the next day; neve
   await askCoach(page, 'What is the capital of Spain?');
   await expect(bubbles(page, 'coach').last()).toContainText('I can help with:');
   await expect(claudeCard(page)).toHaveCount(0);
+
+  expect((await claudeState(page)).calls.filter((c) => c !== 'hasKey')).toEqual([]);
+  expect(await page.evaluate(() => window.__spoken)).toEqual([]);
+  expect(offDevice(requests, baseURL)).toEqual([]);
+  expect(offsite).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('Claude card: never in the web app (Claude is iPhone only)', async ({ page, baseURL }) => {
+  const offsite = await guardNetwork(page);
+  const { requests, errors } = record(page);
+  await openApp(page, at(18, 18));
+  await goCoach(page);
+
+  await askCoach(page, OFF_TOPIC);
+  await expect(bubbles(page, 'coach').last()).toContainText('I can help with:');
+  await expect(claudeCard(page)).toHaveCount(0);
+  expect(await getSetting(page, 'claudeOffer')).toBeUndefined();
 
   expect(await page.evaluate(() => window.__spoken)).toEqual([]);
   expect(offDevice(requests, baseURL)).toEqual([]);

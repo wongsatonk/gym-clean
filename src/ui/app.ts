@@ -3033,7 +3033,12 @@ export function mountApp(root: HTMLElement): void {
       ...(claudeOfferMsgId !== null ? { claudeOffer: { messageId: claudeOfferMsgId } } : {}),
       // M12 slice 3: Ask Claude instead (only when Claude can answer now) + the privacy line.
       claudeAvailable: native === true && claudeStatusNow?.available === true,
-      claudeOn: native === true && coachSettings.claude?.on === true,
+      // The line only when questions can really go out: on, explainer accepted, key saved.
+      claudeOn:
+        native === true &&
+        coachSettings.claude?.on === true &&
+        coachSettings.claude.explainerOkAt !== undefined &&
+        claudeHasKey === true,
       focusBlocks: blocks,
       exerciseName,
       isFocusExercise: (exId, block) => isFocusExercise(exId, block.group, trainerCatalog),
