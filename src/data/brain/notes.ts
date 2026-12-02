@@ -15,6 +15,7 @@ import type {
   BrainErrorCode,
   BrainSource,
   BrainUnavailableReason,
+  ClaudeUnavailableReason,
   CoachSettings,
 } from '../../core/types';
 import type { GymDb } from '../db';
@@ -34,6 +35,10 @@ export const BRAIN_ERROR_CODES = [
   'unsupportedLanguage',
   'timeout',
   'other',
+  'auth',
+  'rateLimited',
+  'busy',
+  'offline',
 ] as const satisfies readonly BrainErrorCode[];
 
 /** Per reason: the short status (Settings, router status line) and the once-only chat note. */
@@ -60,6 +65,27 @@ export const UNAVAILABLE_COPY: Record<BrainUnavailableReason, { status: string; 
   },
 };
 
+export const CLAUDE_UNAVAILABLE_REASONS = [
+  'off',
+  'notNative',
+  'noKey',
+  'offline',
+  'capReached',
+] as const satisfies readonly ClaudeUnavailableReason[];
+
+/** Claude's short status per reason (Settings, the router's status line). */
+export const CLAUDE_STATUS: Record<ClaudeUnavailableReason, string> = {
+  off: 'Claude coach is off',
+  notNative: 'Claude coach is in the iPhone app',
+  noKey: 'Claude coach has no key yet',
+  offline: 'No internet for Claude',
+  capReached: "Today's Claude limit is used up",
+};
+
+export function isClaudeUnavailableReason(v: unknown): v is ClaudeUnavailableReason {
+  return typeof v === 'string' && (CLAUDE_UNAVAILABLE_REASONS as readonly string[]).includes(v);
+}
+
 export type NoteBrain = Exclude<BrainSource, 'chip'>;
 
 /** Brain names inside a note sentence. */
@@ -76,6 +102,11 @@ export const ERROR_NOTE: Record<BrainErrorCode, string> = {
   unsupportedLanguage: '{brain} answers in English only, so {who} answered.',
   timeout: '{brain} took too long, so {who} answered.',
   other: "{brain} didn't answer, so {who} did.",
+  // M12 slice 3 (Claude). The note policy is task 11.
+  auth: "{brain} couldn't use your key, so {who} answered; check it in Settings > Coach > Claude coach.",
+  rateLimited: '{brain} is at its limit right now, so {who} answered.',
+  busy: '{brain} is busy right now, so {who} answered.',
+  offline: 'No internet for {brain}, so {who} answered.',
 };
 
 /** The error note for `code` when `failed` couldn't answer and `answered` did. */
@@ -85,11 +116,41 @@ export function errorNote(code: BrainErrorCode, failed: NoteBrain, answered: Not
     .replace('{who}', BRAIN_LABEL_FOR_NOTES[answered]);
 }
 
+/**
+ * M12 slice 3 task 11: the Claude notes with a memory. `noKey` is shown once (settings 'coach'
+ * → `claudeNotes.noKey`), `capReached` once per local day (`claudeNotes.capReachedDay`); `offline`
+ * and errors use ERROR_NOTE every time; `off` and `notNative` show nothing. `{who}` / `{Who}` =
+ * whoever answered on the phone (Apple or quick replies).
+ */
+export type ClaudeNoteReason = 'noKey' | 'capReached';
+
+export const CLAUDE_NOTE: Record<ClaudeNoteReason, string> = {
+  noKey:
+    'Claude is on but has no key yet, so {who} answered. Add it in Settings > Coach > Claude coach.',
+  capReached: "Today's Claude limit is used up. {Who} until tomorrow.",
+};
+
+/** "{Who} until tomorrow": sentence-start subject + verb. */
+const ANSWERS_FROM: Record<NoteBrain, string> = {
+  apple: 'Apple Intelligence answers',
+  claude: 'Claude answers',
+  rules: 'Quick replies answer',
+};
+
+export function claudeNote(reason: ClaudeNoteReason, answered: NoteBrain): string {
+  return CLAUDE_NOTE[reason]
+    .replace('{who}', BRAIN_LABEL_FOR_NOTES[answered])
+    .replace('{Who}', ANSWERS_FROM[answered]);
+}
+
 /** Every line above (copy check). */
 export function noteCopy(): string[] {
   const brains: NoteBrain[] = ['apple', 'claude'];
+  const onPhone: NoteBrain[] = ['apple', 'rules'];
   return [
     ...Object.values(UNAVAILABLE_COPY).flatMap((c) => [c.status, c.note]),
+    ...Object.values(CLAUDE_STATUS),
+    ...onPhone.flatMap((w) => [claudeNote('noKey', w), claudeNote('capReached', w)]),
     ...BRAIN_ERROR_CODES.flatMap((c) =>
       brains.flatMap((b) => [errorNote(c, b, 'rules'), errorNote(c, 'apple', 'claude')]),
     ),
@@ -168,6 +229,58 @@ export function coachNoteStore(db: GymDb): BrainNoteStore {
         await db.settings.put({
           key: COACH_UI_KEY,
           value: { ...base, brainNotes: parseBrainNotes(notes) },
+        });
+      });
+    },
+  };
+}
+
+// ---------- Claude note memory (settings 'coach' → claudeNotes) ----------
+
+export type ClaudeNotes = NonNullable<CoachSettings['claudeNotes']>;
+
+export type ClaudeNoteStore = {
+  load(): Promise<ClaudeNotes>;
+  save(notes: ClaudeNotes): Promise<void>;
+};
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function parseClaudeNotes(v: unknown): ClaudeNotes {
+  const out: ClaudeNotes = {};
+  if (!isObj(v)) return out;
+  const t = v.noKey;
+  if (typeof t === 'number' && Number.isFinite(t) && t > 0) out.noKey = t;
+  const d = v.capReachedDay;
+  if (typeof d === 'string' && DAY_RE.test(d)) out.capReachedDay = d;
+  return out;
+}
+
+export function memoryClaudeNoteStore(initial: ClaudeNotes = {}): ClaudeNoteStore {
+  let notes = { ...initial };
+  return {
+    load: () => Promise.resolve({ ...notes }),
+    save: (n) => {
+      notes = { ...n };
+      return Promise.resolve();
+    },
+  };
+}
+
+/** `claudeNotes` inside the settings 'coach' row; every other field of the row is kept. */
+export function coachClaudeNoteStore(db: GymDb): ClaudeNoteStore {
+  return {
+    async load() {
+      const row = (await db.settings.get(COACH_UI_KEY))?.value;
+      return parseClaudeNotes(isObj(row) ? row.claudeNotes : undefined);
+    },
+    async save(notes) {
+      await db.transaction('rw', db.settings, async () => {
+        const prev = (await db.settings.get(COACH_UI_KEY))?.value;
+        const base = isObj(prev) ? prev : {};
+        await db.settings.put({
+          key: COACH_UI_KEY,
+          value: { ...base, claudeNotes: parseClaudeNotes(notes) },
         });
       });
     },

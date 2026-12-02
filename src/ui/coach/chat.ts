@@ -38,12 +38,18 @@
 // Task 17: `card.kind === 'checkIn'` draws the weekly check-in card (checkInCard.ts) with
 // `checkInQuestions` / `checkIns` from props and `onCheckInDone` / `onCheckInSkip`.
 // M13c task 6d: one optional slot under a coach reply, the Claude explain card
-// (claudeOfferCard.ts): prop `claudeOffer: { messageId }`, callbacks `onClaudeWanted` /
-// `onClaudeDismiss`. Tab only, never beside a red flag, never on a message with its own card.
+// (claudeOfferCard.ts): prop `claudeOffer: { messageId }`, callbacks `onClaudeSetUp` (M12 slice 3
+// task 15b: main opens Settings → Claude coach) / `onClaudeDismiss`. Tab only, never beside a red flag, never on a message with its own card.
 // M13c task 12b: `revealMessage(root, id)` (root = what `chat()` or `coachTabScreen()` returned)
 // scrolls the thread to a message (search → Coach) and outlines it for `REVEAL_MS`
 // (`[data-chat-reveal]`: the outline fades; under reduced motion it is static, then removed).
 // It stops the thread following the newest message for that render, so the pin can't undo it.
+// M12 slice 3 task 15: Claude answers carry the badge "Claude" (words, like the others); Claude's
+// notes ("No internet, so On-device AI answered.") are the same muted `note` line. **Ask Claude
+// instead** (`[data-ask-claude]`, a 56px round button + its word) sits under the newest coach
+// answer to typed text when `claudeAvailable` and `onAskClaude` are given (`askClaudeFor`): tab
+// only, never under a red flag, never mid-workout, never while Thinking…. With `claudeOn` the
+// dock's privacy line says questions go to Anthropic instead of "Stays on this phone.".
 import { dateText } from '../../core/trainer/actions/lighter';
 import {
   QUICK_CHIPS,
@@ -140,8 +146,13 @@ export const LISTENING_PLACEHOLDER = 'Listening…';
 export function sourceBadge(source: BrainSource): string | null {
   if (source === 'apple') return 'On-device AI';
   if (source === 'rules' || source === 'chip') return 'Quick replies';
+  if (source === 'claude') return 'Claude';
   return null;
 }
+
+export const ASK_CLAUDE_LABEL = 'Ask Claude instead';
+/** The dock's privacy line while the Claude coach is on (iPhone app, switched on, key saved). */
+export const CLAUDE_PRIVACY_LINE = 'Claude coach is on: your questions can go to Anthropic.';
 
 export type ChatProps = {
   messages: readonly ChatMessage[];
@@ -182,10 +193,17 @@ export type ChatProps = {
   checkIns?: Readonly<Record<string, CheckIn>> | undefined;
   /**
    * M13c: the Claude explain card under this coach message (main decides with core
-   * `claudeOfferFor`). Drawn only in the tab, with both `onClaudeWanted` and `onClaudeDismiss`,
+   * `claudeOfferFor`). Drawn only in the tab, with both `onClaudeSetUp` and `onClaudeDismiss`,
    * on a coach message without a card, and not while a red flag is the newest message.
    */
   claudeOffer?: { messageId: number } | undefined;
+  /**
+   * M12 slice 3: Claude could answer now (iPhone app, on, key saved, online, limit not reached).
+   * With `onAskClaude`, the newest answer to typed text gets **Ask Claude instead** (`askClaudeFor`).
+   */
+  claudeAvailable?: boolean | undefined;
+  /** M12 slice 3: the Claude coach is switched on: the dock's privacy line says so. */
+  claudeOn?: boolean | undefined;
 };
 
 export type ChatActions = {
@@ -227,10 +245,15 @@ export type ChatActions = {
   onCheckInSkip?: ((messageId: number) => void) | undefined;
   /** M12 slice 2: the text box got focus (a question is likely coming: main prewarms). */
   onInputFocus?: (() => void) | undefined;
-  /** M13c: the Claude card's "Tell me when it's ready" (main: `coach.claudeWanted = 'yes'`). */
-  onClaudeWanted?: (() => void) | undefined;
+  /** M12 slice 3 task 15b: the Claude card's "Set up Claude coach" (main opens `settings/claude`). */
+  onClaudeSetUp?: (() => void) | undefined;
   /** M13c: the Claude card's "Not now" (main: saves the shown date, drops `claudeOffer`). */
   onClaudeDismiss?: (() => void) | undefined;
+  /**
+   * M12 slice 3: **Ask Claude instead** under coach message `messageId` (main: router
+   * `ask({ text, prefer: 'claude' })` with the question that message answered).
+   */
+  onAskClaude?: ((messageId: number) => void) | undefined;
 };
 
 // ---------- pure selectors ----------
@@ -246,6 +269,30 @@ export function redFlagUp(messages: readonly ChatMessage[]): boolean {
 export function awaitingAnswer(messages: readonly ChatMessage[]): boolean {
   const c = last(messages)?.card;
   return (c?.kind === 'proposal' || c?.kind === 'focusBlock') && c.status === 'pending';
+}
+
+/**
+ * The coach message that gets **Ask Claude instead**, or undefined. Only the newest message, only
+ * when it is an On-device AI or quick-replies answer (not Claude's own) to something typed or
+ * said (his message just before it, not a chip), with a saved id, outside a workout, without a
+ * red flag, check-in or recap card. Tab only, and not while the coach is still answering.
+ */
+export function askClaudeFor(
+  messages: readonly ChatMessage[],
+  o: { variant: 'tab' | 'sheet'; typing?: boolean | undefined },
+): number | undefined {
+  if (o.variant !== 'tab' || o.typing) return undefined;
+  const reply = last(messages);
+  const asked = messages[messages.length - 2];
+  if (!reply || !asked || reply.id === undefined) return undefined;
+  if (reply.role !== 'coach' || (reply.source !== 'apple' && reply.source !== 'rules')) {
+    return undefined;
+  }
+  if (asked.role !== 'user' || asked.source === 'chip' || !asked.text.trim()) return undefined;
+  if (reply.phase === 'workout' || asked.phase === 'workout') return undefined;
+  const kind = reply.card?.kind;
+  if (kind === 'redFlag' || kind === 'checkIn' || kind === 'recap') return undefined;
+  return reply.id;
 }
 
 /** Which quick chips to draw: none while a red flag is up or a card waits for an answer. */
@@ -636,11 +683,16 @@ export function chat(p: ChatProps, a: ChatActions): HTMLElement {
   const waiting = awaitingAnswer(p.messages);
   const quiet = red || waiting;
   const undoable = p.undoable ? new Set(p.undoable) : null;
-  const onClaudeWanted = a.onClaudeWanted;
+  const onClaudeSetUp = a.onClaudeSetUp;
   const onClaudeDismiss = a.onClaudeDismiss;
   const claudeFor =
-    !sheet && !red && p.claudeOffer && onClaudeWanted && onClaudeDismiss
+    !sheet && !red && p.claudeOffer && onClaudeSetUp && onClaudeDismiss
       ? p.claudeOffer.messageId
+      : undefined;
+  const onAskClaude = a.onAskClaude;
+  const askClaudeId =
+    p.claudeAvailable && onAskClaude && !red
+      ? askClaudeFor(p.messages, { variant: p.variant, typing: p.typing })
       : undefined;
 
   // Header: title + Close (sheet) or Clear chat (tab).
@@ -836,11 +888,23 @@ export function chat(p: ChatProps, a: ChatActions): HTMLElement {
     if (m.note) item.append(noteLine(m.note));
     if (claudeFor !== undefined && m.id === claudeFor && m.role === 'coach' && !card) {
       const offer = buildClaudeOfferCard({
-        onWanted: () => onClaudeWanted?.(),
+        onSetUp: () => onClaudeSetUp?.(),
         onDismiss: () => onClaudeDismiss?.(),
       });
       item.append(h('div', { class: 'cs-card-item chat-card chat-claude' }, offer.el));
       cycle.push(...offer.controls);
+    }
+    if (askClaudeId !== undefined && m.id === askClaudeId && claudeFor !== m.id) {
+      const ask = iconButton({
+        icon: 'spark',
+        label: ASK_CLAUDE_LABEL,
+        labelAt: 'beside',
+        class: 'chat-ask-claude',
+        hooks: { 'data-ask-claude': String(askClaudeId) },
+        onClick: () => onAskClaude?.(askClaudeId),
+      });
+      item.append(ask);
+      cycle.push(ask);
     }
     list.append(item);
   });
@@ -997,7 +1061,12 @@ export function chat(p: ChatProps, a: ChatActions): HTMLElement {
       : null,
     chips.length && !inlineOffers ? quickRow(chips) : null,
     typingBox,
-    h('p', { class: 'cs-privacy chat-privacy' }, icon('lock', 'sm'), h('span', {}, PRIVACY_LINE)),
+    h(
+      'p',
+      { class: 'cs-privacy chat-privacy', 'data-chat-privacy': p.claudeOn ? 'claude' : 'phone' },
+      icon(p.claudeOn ? 'info' : 'lock', 'sm'),
+      h('span', {}, p.claudeOn ? CLAUDE_PRIVACY_LINE : PRIVACY_LINE),
+    ),
   );
 
   const body = [head, scroll, dock];

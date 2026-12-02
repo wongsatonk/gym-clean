@@ -242,3 +242,186 @@ export async function setBrainAvailability(page: Page, a: FakeBrainAvailability)
     window.__gymBrain.availability = v;
   }, a);
 }
+
+// ---------- M12 slice 3 task 20: GymClaude (src/native/claude.ts) ----------
+
+/** One queued `send` outcome: a status + body the plugin handed back, a rejection, or no answer. */
+export type FakeClaudeStep =
+  | { status: number; body: string }
+  /** The plugin rejects with this code (Swift's `offline`, `timeout`, `noKey`, …). */
+  | { reject: string }
+  /** Never answers (the app's own backstop must give up). */
+  | { hang: true };
+
+export type FakeClaudeState = {
+  /** Whether a key is in the (fake) Keychain. The key itself is kept in a closure, never here. */
+  keySaved: boolean;
+  savedAt?: number;
+  /** Every method called, in order ('hasKey', 'setKey', 'removeKey', 'testKey', 'send'). */
+  calls: string[];
+  /** `send` request bodies, parsed (what Swift would post). */
+  bodies: Record<string, unknown>[];
+  /** `send` options besides the body (timeoutMs, refusalFallback). */
+  sendOpts: { timeoutMs: number; refusalFallback: boolean }[];
+  /** Consumed one per `send`; empty → a 200 with `DEFAULT_CLAUDE_TEXT`. */
+  queue: FakeClaudeStep[];
+  /** What `testKey` resolves. */
+  testKey: { ok: true } | { ok: false; code: string };
+};
+
+declare global {
+  interface Window {
+    __gymClaude: FakeClaudeState;
+    /** True when the last `setKey` got exactly `k` (the fake never puts the key on `window`). */
+    __gymClaudeKeyIs: (k: string) => boolean;
+  }
+}
+
+/** What the fake Claude says when nothing is queued. */
+export const DEFAULT_CLAUDE_TEXT =
+  'Claude here: keep the bar path close and breathe out on the way up.';
+
+/** A Messages API 200 body (made-up ids and counts). */
+export function claudeOk(
+  text: string,
+  opts: {
+    tool?: { name: string; input?: Record<string, unknown> };
+    stop?: string;
+    model?: string;
+  } = {},
+): { status: number; body: string } {
+  const content: Record<string, unknown>[] = [];
+  if (text) content.push({ type: 'text', text });
+  if (opts.tool)
+    content.push({
+      type: 'tool_use',
+      id: 'toolu_fake_01',
+      name: opts.tool.name,
+      input: opts.tool.input ?? {},
+    });
+  return {
+    status: 200,
+    body: JSON.stringify({
+      id: 'msg_fake_01',
+      type: 'message',
+      role: 'assistant',
+      model: opts.model ?? 'claude-sonnet-5-5',
+      content,
+      stop_reason: opts.stop ?? (opts.tool ? 'tool_use' : 'end_turn'),
+      usage: {
+        input_tokens: 2400,
+        output_tokens: 60,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      },
+    }),
+  };
+}
+
+/** A non-2xx reply with an error body (`error.type` only; the parser never reads the message). */
+export function claudeError(status: number, type: string): { status: number; body: string } {
+  return {
+    status,
+    body: JSON.stringify({ type: 'error', error: { type, message: 'made-up message' } }),
+  };
+}
+
+/**
+ * Fake `GymClaude`: the key goes into a closure (only `keySaved` is visible), `send` records the
+ * parsed body and answers from the queue. `native: false` → the plugin must never be called (the
+ * app's web bridge rejects `notNative` without touching it).
+ */
+export async function installGymClaude(
+  page: Page,
+  opts: { native?: boolean; keySaved?: boolean } = {},
+): Promise<void> {
+  await page.addInitScript(
+    ({ native, keySaved, defaultText }) => {
+      const state: FakeClaudeState = {
+        keySaved,
+        ...(keySaved ? { savedAt: 1_700_000_000_000 } : {}),
+        calls: [],
+        bodies: [],
+        sendOpts: [],
+        queue: [],
+        testKey: { ok: true },
+      };
+      window.__gymClaude = state;
+      let key: string | null = keySaved ? 'sk-ant-preseeded-made-up' : null;
+      window.__gymClaudeKeyIs = (k) => key === k;
+      const okBody = JSON.stringify({
+        id: 'msg_fake_00',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-5-5',
+        content: [{ type: 'text', text: defaultText }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 2400, output_tokens: 40 },
+      });
+      const plugin = {
+        hasKey: () => {
+          state.calls.push('hasKey');
+          return Promise.resolve(
+            state.keySaved ? { hasKey: true, savedAt: state.savedAt } : { hasKey: false },
+          );
+        },
+        setKey: (o: { key: string }) => {
+          state.calls.push('setKey');
+          key = o.key;
+          state.keySaved = true;
+          state.savedAt = Date.now();
+          return Promise.resolve({});
+        },
+        removeKey: () => {
+          state.calls.push('removeKey');
+          key = null;
+          state.keySaved = false;
+          delete state.savedAt;
+          return Promise.resolve({});
+        },
+        testKey: () => {
+          state.calls.push('testKey');
+          return Promise.resolve({ ...state.testKey });
+        },
+        send: (o: { body: string; timeoutMs: number; refusalFallback: boolean }) => {
+          state.calls.push('send');
+          state.bodies.push(JSON.parse(o.body) as Record<string, unknown>);
+          state.sendOpts.push({ timeoutMs: o.timeoutMs, refusalFallback: o.refusalFallback });
+          if (!state.keySaved)
+            return Promise.reject(Object.assign(new Error('no key'), { code: 'noKey' }));
+          const step = state.queue.shift() ?? { status: 200, body: okBody };
+          if ('reject' in step)
+            return Promise.reject(
+              Object.assign(new Error('GymClaude failed'), { code: step.reject }),
+            );
+          if ('hang' in step) return new Promise<never>(() => undefined);
+          return Promise.resolve({ status: step.status, body: step.body, requestId: 'req_fake' });
+        },
+      };
+      type Cap = {
+        isNativePlatform?: () => boolean;
+        getPlatform?: () => string;
+        Plugins?: Record<string, unknown>;
+      };
+      const w = window as unknown as { Capacitor?: Cap };
+      const cap: Cap = w.Capacitor ?? {};
+      cap.isNativePlatform = () => native;
+      cap.getPlatform = () => (native ? 'ios' : 'web');
+      cap.Plugins = { ...(cap.Plugins ?? {}), GymClaude: plugin };
+      w.Capacitor = cap;
+    },
+    {
+      native: opts.native ?? true,
+      keySaved: opts.keySaved ?? false,
+      defaultText: DEFAULT_CLAUDE_TEXT,
+    },
+  );
+}
+
+export const claudeState = (page: Page): Promise<FakeClaudeState> =>
+  page.evaluate(() => window.__gymClaude);
+
+/** Queues `send` outcomes on the fake Claude. */
+export async function queueClaude(page: Page, ...steps: FakeClaudeStep[]): Promise<void> {
+  await page.evaluate((s) => window.__gymClaude.queue.push(...s), steps);
+}

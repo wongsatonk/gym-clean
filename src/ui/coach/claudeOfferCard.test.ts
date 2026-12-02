@@ -27,7 +27,7 @@ const one = (el: FakeEl, name: string): FakeEl => {
 function card() {
   const calls: string[] = [];
   const built = buildClaudeOfferCard({
-    onWanted: () => calls.push('wanted'),
+    onSetUp: () => calls.push('setUp'),
     onDismiss: () => calls.push('dismiss'),
   });
   return { el: asFake(built.el), controls: built.controls.map(asFake), calls };
@@ -80,18 +80,21 @@ describe('buildClaudeOfferCard', () => {
       expect(r.byClass('sr-only')[0]?.textContent).toBe(CLAUDE_CARD_SR.never);
   });
 
-  it("exactly two buttons, in order, calling back: Tell me when it's ready, Not now", () => {
+  it('exactly two buttons, in order, calling back: Set up Claude coach, Not now', () => {
     const { el, controls, calls } = card();
     const buttons = el.byTag('button');
     expect(buttons).toHaveLength(2);
     expect(controls).toEqual(buttons);
-    expect(buttons[0]?.textContent).toBe(CLAUDE_OFFER.wanted);
-    expect(buttons[0]?.hasAttribute('data-claude-offer-wanted')).toBe(true);
+    expect(buttons[0]?.textContent).toBe(CLAUDE_OFFER.setUp);
+    expect(buttons[0]?.textContent).toBe('Set up Claude coach');
+    expect(buttons[0]?.hasAttribute('data-claude-offer-setup')).toBe(true);
+    expect(el.find((e) => e.hasAttribute('data-claude-offer-wanted'))).toEqual([]);
+    expect(el.textContent).not.toContain("Tell me when it's ready");
     expect(buttons[1]?.textContent).toBe(CLAUDE_OFFER.dismiss);
     expect(buttons[1]?.hasAttribute('data-claude-offer-dismiss')).toBe(true);
     for (const b of buttons) expect(b.getAttribute('type')).toBe('button');
     buttons[0]?.click();
-    expect(calls).toEqual(['wanted']);
+    expect(calls).toEqual(['setUp']);
   });
 
   it('M13d task 40f: both are secondary round buttons of the same kind (equal weight, no orange)', () => {
@@ -105,7 +108,7 @@ describe('buildClaudeOfferCard', () => {
       expect(b.oneByClass('icon-btn-circle').getAttribute('aria-hidden')).toBe('true');
     }
     expect(controls.map((b) => b.oneByClass('icon-btn-label').textContent)).toEqual([
-      CLAUDE_OFFER.wanted,
+      CLAUDE_OFFER.setUp,
       CLAUDE_OFFER.dismiss,
     ]);
   });
@@ -118,12 +121,12 @@ describe('buildClaudeOfferCard', () => {
 
   it('answers once: after a tap both buttons are disabled and a second tap does nothing', () => {
     const { el, calls } = card();
-    const [wanted, dismiss] = el.byTag('button');
-    wanted?.click();
-    wanted?.click();
+    const [setUp, dismiss] = el.byTag('button');
+    setUp?.click();
+    setUp?.click();
     dismiss?.click();
-    expect(calls).toEqual(['wanted']);
-    expect(wanted?.hasAttribute('disabled')).toBe(true);
+    expect(calls).toEqual(['setUp']);
+    expect(setUp?.hasAttribute('disabled')).toBe(true);
     expect(dismiss?.hasAttribute('disabled')).toBe(true);
   });
 
@@ -177,7 +180,7 @@ function actions(log: string[], extra: Partial<ChatActions> = {}): ChatActions {
     onArea: () => log.push('area'),
     onApply: () => log.push('apply'),
     onDismiss: () => log.push('dismiss'),
-    onClaudeWanted: () => log.push('claudeWanted'),
+    onClaudeSetUp: () => log.push('claudeSetUp'),
     onClaudeDismiss: () => log.push('claudeDismiss'),
     ...extra,
   };
@@ -205,15 +208,15 @@ describe('chat: the Claude card slot under a coach reply', () => {
     expect(offerIn(item(root, 1) as FakeEl)).toHaveLength(0);
   });
 
-  it('its buttons reach onClaudeWanted / onClaudeDismiss and nothing else', () => {
+  it('its buttons reach onClaudeSetUp / onClaudeDismiss and nothing else', () => {
     const log: string[] = [];
     const build = () =>
       asFake(
         chat({ messages: THREAD, variant: 'tab', claudeOffer: { messageId: 2 } }, actions(log)),
       );
-    one(build(), 'data-claude-offer-wanted').click();
+    one(build(), 'data-claude-offer-setup').click();
     one(build(), 'data-claude-offer-dismiss').click();
-    expect(log).toEqual(['claudeWanted', 'claudeDismiss']);
+    expect(log).toEqual(['claudeSetUp', 'claudeDismiss']);
   });
 
   it('no slot without the prop, both callbacks, a coach message with that id, or in the sheet', () => {
@@ -223,7 +226,7 @@ describe('chat: the Claude card slot under a coach reply', () => {
     none(
       chat(
         { messages: THREAD, variant: 'tab', claudeOffer: { messageId: 2 } },
-        actions(log, { onClaudeWanted: undefined }),
+        actions(log, { onClaudeSetUp: undefined }),
       ),
     );
     none(

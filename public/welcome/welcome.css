@@ -219,6 +219,10 @@ figcaption {
   margin: 0;
 }
 
+.exception p + p {
+  margin-top: 16px;
+}
+
 .page-note {
   margin: 20px 0 0;
   color: var(--text-2);

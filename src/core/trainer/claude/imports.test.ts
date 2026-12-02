@@ -1,7 +1,8 @@
 /**
  * M13c task 6c: the Claude lists and the offer rule ship in 1.16.0 with **no request code**
- * (Decision "M13c answers": "explain first, ask, never send by itself"). This walks the static
- * and dynamic import graph of offer.ts and sends.ts (type-only imports are erased at build time)
+ * (Decision "M13c answers": "explain first, ask, never send by itself"). Slice 3 adds request.ts,
+ * response.ts, models.ts and usage.ts to the same pure-core list. This walks the static
+ * and dynamic import graph of these modules (type-only imports are erased at build time)
  * and fails if it reaches a network call, the native bridge or the brain request code.
  * The walker is checked against files that do reach those first, so a clean result means something.
  */
@@ -105,8 +106,17 @@ describe('the walker (checked first)', () => {
   });
 });
 
-describe('offer.ts and sends.ts reach no request code (M13c: no Claude request)', () => {
-  for (const entry of ['core/trainer/claude/offer.ts', 'core/trainer/claude/sends.ts'])
+// Slice 3: the request builder, the response parser and the models/usage math are pure core too;
+// only the GymClaude plugin (Swift) talks to the network.
+describe('the Claude core modules reach no network, native or data/brain code', () => {
+  for (const entry of [
+    'core/trainer/claude/offer.ts',
+    'core/trainer/claude/sends.ts',
+    'core/trainer/claude/request.ts',
+    'core/trainer/claude/response.ts',
+    'core/trainer/claude/models.ts',
+    'core/trainer/claude/usage.ts',
+  ])
     it(entry, () => {
       const g = graph([entry]);
       expect(g.unresolved).toEqual([]);

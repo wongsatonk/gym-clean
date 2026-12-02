@@ -45,6 +45,8 @@ describe('detector registry', () => {
       reminderOn: true,
       checkInDone: true,
       oneSidedSet: true,
+      claudeKeySaved: true,
+      claudeAnswers: true,
     };
     expect([...DETECTOR_IDS].sort()).toEqual(Object.keys(all).sort());
     expect(Object.keys(detectors).sort()).toEqual(Object.keys(all).sort());
@@ -79,6 +81,8 @@ const COUNT_CASES: [TodoDetectorId, (typeof FACT_COUNTS)[number], number][] = [
   ['checkInDone', 'checkInsDone', 1],
   // M13b (Checkpoint K2).
   ['oneSidedSet', 'oneSidedSets', 1],
+  // M12 slice 3 (Checkpoint N).
+  ['claudeAnswers', 'claudeReplies', 5],
 ];
 
 describe.each(COUNT_CASES)('%s (counts.%s)', (id, key, need) => {
@@ -112,6 +116,7 @@ describe('flag detectors', () => {
     ['foodModel', 'foodModel'],
     ['intakeDone', 'intakeDone'],
     ['reminderOn', 'reminderOn'],
+    ['claudeKeySaved', 'claudeKeySaved'],
   ] as const)('%s follows flags.%s on both platforms', (id, flag) => {
     for (const p of BOTH) {
       expect(detectors[id](facts(p, {}, { [flag]: false }), {}).done).toBe(false);
@@ -266,6 +271,37 @@ describe('Checkpoint J detectors (M12 slice 2)', () => {
       have: 1,
       need: 1,
     });
+  });
+});
+
+describe('Checkpoint N detectors (M12 slice 3)', () => {
+  it('claudeKeySaved follows the flag only (no count)', () => {
+    expect(detectors.claudeKeySaved(facts('native'), {})).toEqual({ done: false });
+    expect(detectors.claudeKeySaved(facts('native', {}, { claudeKeySaved: false }), {})).toEqual({
+      done: false,
+    });
+    expect(detectors.claudeKeySaved(facts('native', {}, { claudeKeySaved: true }), {})).toEqual({
+      done: true,
+    });
+  });
+
+  it('claudeAnswers: 4 Claude replies is not done, 5 is (step params)', () => {
+    expect(detectors.claudeAnswers(facts('native', { claudeReplies: 4 }), { min: 5 })).toEqual({
+      done: false,
+      have: 4,
+      need: 5,
+    });
+    expect(detectors.claudeAnswers(facts('native', { claudeReplies: 5 }), { min: 5 })).toEqual({
+      done: true,
+      have: 5,
+      need: 5,
+    });
+    expect(detectors.claudeAnswers(facts('native'), {})).toEqual({ done: false, have: 0, need: 5 });
+  });
+
+  it('Apple replies never count as Claude replies (and the reverse)', () => {
+    expect(detectors.claudeAnswers(facts('native', { appleReplies: 9 }), {}).done).toBe(false);
+    expect(detectors.appleAnswers(facts('native', { claudeReplies: 9 }), {}).done).toBe(false);
   });
 });
 

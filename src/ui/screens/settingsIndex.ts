@@ -10,7 +10,11 @@
 // `settingsSearchItems({ owner, has })` drops the ones the Settings screen won't render.
 // M14: "Apple Watch" (section 'watch') and "AirPods" (section 'airpods') render only with
 // `onWatch` / `onAirPods`, so app.ts's `has` must answer for those keys too.
-import type { SearchItem } from '../../core/types';
+// M12 slice 3 (task 14b): "Claude coach" lives on its own screen (route 'settings/claude'), so its
+// item carries `route` (app.ts opens the route, `settingsRouteFor`) and its `section` is the
+// Coach section that leads there. It is iPhone app only (`nativeOnly`): with `native: false`
+// search leaves it out (the web shows one line there, nothing to find).
+import type { AppRoute, SearchItem } from '../../core/types';
 
 export type SettingsSearchItem = SearchItem & {
   kind: 'setting';
@@ -20,6 +24,10 @@ export type SettingsSearchItem = SearchItem & {
   ownerSection?: string;
   /** Only shown while owner mode is on. */
   ownerOnly?: true;
+  /** A sub-screen of its own: search opens this route instead of scrolling to `section`. */
+  route?: AppRoute;
+  /** Only in the iPhone app. */
+  nativeOnly?: true;
 };
 
 const item = (
@@ -27,7 +35,9 @@ const item = (
   title: string,
   subtitle: string,
   keywords: string[],
-  extra: Partial<Pick<SettingsSearchItem, 'section' | 'ownerSection' | 'ownerOnly'>> = {},
+  extra: Partial<
+    Pick<SettingsSearchItem, 'section' | 'ownerSection' | 'ownerOnly' | 'route' | 'nativeOnly'>
+  > = {},
 ): SettingsSearchItem => ({
   kind: 'setting',
   id,
@@ -37,6 +47,8 @@ const item = (
   section: extra.section ?? id,
   ...(extra.ownerSection ? { ownerSection: extra.ownerSection } : {}),
   ...(extra.ownerOnly ? { ownerOnly: true as const } : {}),
+  ...(extra.route ? { route: extra.route } : {}),
+  ...(extra.nativeOnly ? { nativeOnly: true as const } : {}),
 });
 
 /** Every Settings search item, in Settings order. */
@@ -176,11 +188,17 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   item('coach', 'Coach', 'Who answers, and when replies are spoken', [
     'coach',
     'brain',
-    'claude',
     'replies',
     'answers',
     'chat',
   ]),
+  item(
+    'claude',
+    'Claude coach',
+    'Optional AI coach with your own key',
+    ['claude', 'claude coach', 'anthropic', 'ai coach', 'api key', 'key', 'sonnet'],
+    { section: 'coach', route: 'settings/claude', nativeOnly: true },
+  ),
   item('selfcheck', 'Self-check', 'Is the app ready for the gym?', [
     'self-check',
     'self check',
@@ -257,10 +275,13 @@ export function sectionFor(item: SettingsSearchItem, owner: boolean): string {
 export function settingsSearchItems(opts: {
   owner: boolean;
   has?: ((sectionKey: string) => boolean) | undefined;
+  /** In the iPhone app. `false` drops the iPhone-only items; omitted keeps them. */
+  native?: boolean | undefined;
 }): SettingsSearchItem[] {
   const out: SettingsSearchItem[] = [];
   for (const it of SETTINGS_SEARCH_ITEMS) {
     if (it.ownerOnly && !opts.owner) continue;
+    if (it.nativeOnly && opts.native === false) continue;
     const section = sectionFor(it, opts.owner);
     if (opts.has && !opts.has(section)) continue;
     const copy: SettingsSearchItem = { ...it, section };
@@ -275,4 +296,9 @@ export function settingsSectionFor(id: string, owner: boolean): string | null {
   const it = SETTINGS_SEARCH_ITEMS.find((i) => i.id === id);
   if (!it || (it.ownerOnly && !owner)) return null;
   return sectionFor(it, owner);
+}
+
+/** The route a setting hit opens instead of scrolling Settings (null: scroll to its section). */
+export function settingsRouteFor(id: string): AppRoute | null {
+  return SETTINGS_SEARCH_ITEMS.find((i) => i.id === id)?.route ?? null;
 }

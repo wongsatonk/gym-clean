@@ -38,6 +38,12 @@
  * Watch and AirPods). iPhone-only, ask steps only (no new detector), in the SPEC Checkpoint L
  * order. "Record head clips" points at the owner-only clip recorder (`settings/headclip`); the
  * whole to-do list is owner-only, so the step needs no flag of its own.
+ *
+ * Release 1.18.0 (M12 slice 3) adds "Claude coach" (Checkpoint N: a few days with Claude on, your
+ * own Anthropic key). iPhone-only. Two auto steps (a key saved, read from the bridge's `hasKey`
+ * boolean; 5 replies from Claude), then how it talked, wrong changes, the daily cost and anything
+ * sent you didn't expect. The key is pasted in Settings > Coach > Claude coach, never here. The
+ * "Claude coach and your key" decision now points at that screen.
  */
 import { RULES } from '../../core/exercises';
 import { TRAINER_KIT_DEFAULTS } from '../../core/trainerKit/defaults';
@@ -87,8 +93,78 @@ const R116 = '1.16.0';
 const R1163 = '1.16.3';
 /** M14 Wrist and ears (Apple Watch remote + heart rate, AirPods head hints + counts). */
 const R117 = '1.17.0';
+/** M12 slice 3 Claude coach (opt-in, your own Anthropic key, iPhone app). */
+const R118 = '1.18.0';
 
 export const TODO_TOPICS: readonly TodoTopic[] = [
+  {
+    id: 'claude-coach',
+    title: 'Claude coach',
+    checkpoint: 'Checkpoint N',
+    since: R118,
+    platform: 'native',
+    steps: [
+      {
+        id: 'key-saved',
+        title: 'Save your Anthropic key in Settings',
+        why: 'Paste it in Settings > Coach > Claude coach on this phone, never in a chat.',
+        tryIt: 'settings/claude',
+        kind: 'auto',
+        detector: 'claudeKeySaved',
+      },
+      {
+        id: 'claude-answers',
+        title: 'Get 5 answers from Claude',
+        why: 'Ask in your own words, like "How should this week go if I sleep badly?"',
+        tryIt: 'coach',
+        kind: 'auto',
+        detector: 'claudeAnswers',
+        params: { min: 5 },
+      },
+      {
+        id: 'like-a-person',
+        title: 'Did Claude talk like a person?',
+        kind: 'ask',
+        note: 'optional',
+        options: YES_MOSTLY_NO,
+      },
+      {
+        id: 'wrong-action',
+        title: 'Did Claude offer a wrong change to your plan?',
+        why: 'Write what you asked and what it offered in the note.',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'no', label: 'No' },
+          { id: 'yes', label: 'Yes, see my note' },
+        ],
+      },
+      {
+        id: 'cost',
+        title: 'How did the daily cost feel?',
+        why: "Settings > Coach > Claude coach shows today's questions and about what they cost.",
+        tryIt: 'settings/claude',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'fine', label: 'Fine' },
+          { id: 'high', label: 'Too high' },
+          { id: 'notLooked', label: "Didn't look" },
+        ],
+      },
+      {
+        id: 'unexpected',
+        title: "Was anything sent to Claude that you didn't expect?",
+        why: 'The "What is sent" card in Claude coach settings lists it all.',
+        kind: 'ask',
+        note: 'optional',
+        options: [
+          { id: 'no', label: 'No' },
+          { id: 'yes', label: 'Yes, see my note' },
+        ],
+      },
+    ],
+  },
   {
     id: 'wrist-ears',
     title: 'Wrist and ears',
@@ -1414,7 +1490,8 @@ export const TODO_TOPICS: readonly TodoTopic[] = [
       {
         id: 'wanted',
         title: 'Do you want the Claude coach later?',
-        why: 'Your key gets its own screen in Settings later. It is never asked for here.',
+        why: 'Your key goes in Settings > Coach > Claude coach. It is never asked for here.',
+        tryIt: 'settings/claude',
         kind: 'ask',
         note: 'none',
         options: [

@@ -189,7 +189,33 @@ import {
 } from '../core/progress/completion';
 import { recapDue } from '../core/progress/recap';
 import { TRAINER_TOOLS } from '../core/trainer/tools';
-import { createRouter, type CoachRouter } from '../data/brain/router';
+import { brainOrderFor, createRouter, type CoachRouter } from '../data/brain/router';
+import {
+  claudeBrain,
+  claudeOfferState,
+  parseClaudeSettings,
+  type ClaudeBrain,
+  type ClaudeLog,
+  type ClaudeStatus,
+} from '../data/brain/claude';
+import { claudeUsageStore } from '../data/brain/claudeUsageStore';
+import type { GymClaude } from '../native/claude';
+import {
+  CLAUDE_MODELS,
+  CLAUDE_PRICES_CHECKED_ON,
+  DEFAULT_CLAUDE_MODEL,
+  costEstimate,
+  perHundredQuestions,
+} from '../core/trainer/claude/models';
+import { monthTotals, todayTotals, usageDay } from '../core/trainer/claude/usage';
+import {
+  createClaudeSettings,
+  type ClaudeSaveState,
+  type ClaudeSettingsProps,
+  type ClaudeSettingsView,
+  type ClaudeTestState,
+  type ClaudeUsageView,
+} from './screens/claudeSettings';
 import { rulesBrain } from '../data/brain/rules';
 // M12 slice 2: Apple's on-device brain, the mic, reminders, the weekly check-in.
 import {
@@ -199,7 +225,7 @@ import {
   type AppleDeps,
   type AppleTrace,
 } from '../data/brain/apple';
-import { coachNoteStore } from '../data/brain/notes';
+import { coachClaudeNoteStore, coachNoteStore } from '../data/brain/notes';
 import { runBrainEval } from '../data/brain/evalRunner';
 import { brainInstructions } from '../core/trainer/brain/instructions';
 import { micAllowed, sayFor, shouldSpeak } from '../core/trainer/speakRules';
@@ -213,7 +239,7 @@ import type { Reminders } from '../native/reminders';
 import type { MicProps } from './coach/micButton';
 import { updateChatMic } from './coach/chat';
 import type { CheckInAnswers, CheckInQuestionView } from './coach/checkInCard';
-import { coachSettingsScreen, type BrainStatusView } from './screens/coachSettings';
+import { claudeRowState, coachSettingsScreen, type BrainStatusView } from './screens/coachSettings';
 import { remindersScreen, type NotificationPermission } from './screens/reminders';
 import { brainEvalScreen, type BrainEvalProps, type BrainEvalTokens } from './screens/brainEval';
 import {
@@ -374,7 +400,7 @@ import {
   exerciseDetailScreen,
   type DetailHistory,
 } from './screens/exerciseDetail';
-import { settingsSearchItems, settingsSectionFor } from './screens/settingsIndex';
+import { settingsRouteFor, settingsSearchItems, settingsSectionFor } from './screens/settingsIndex';
 import { settingsSectionId } from './screens/settings';
 import { closeCameraInfo, openCameraInfo } from './cameraInfoSheet';
 import { howToContent } from './howToSheet';
@@ -404,6 +430,7 @@ import type {
   AppRoute,
   WorkSide,
   CheckIn,
+  ClaudeSettings,
   CoachSettings,
   ReminderKind,
   ReminderSettings,
@@ -461,6 +488,7 @@ type View =
   | { screen: 'healthSettings' }
   // M12 slice 2: Settings → Coach, Reminders, and the dev-only Coach eval (iPhone app).
   | { screen: 'coachSettings' }
+  | { screen: 'claudeSettings' }
   | { screen: 'reminders' }
   // M14: Settings → Apple Watch, AirPods (with the motion answer read when opened), head clips.
   | { screen: 'watchSettings' }
@@ -896,6 +924,7 @@ export function mountApp(root: HTMLElement): void {
       }),
       ...settingsSearchItems({
         owner: ownerOn(),
+        native: Boolean(native),
         // The iPhone app's sections (Health, Watch, AirPods, Reminders) aren't on the web.
         has: (k) => Boolean(native) || !['health', 'watch', 'airpods', 'reminders'].includes(k),
       }),
@@ -1065,6 +1094,12 @@ export function mountApp(root: HTMLElement): void {
         return;
       }
       case 'setting': {
+        // M12 slice 3: an item with its own screen (Claude coach) opens that screen.
+        const route = settingsRouteFor(hit.id);
+        if (route) {
+          goRoute(route);
+          return;
+        }
         const key = settingsSectionFor(hit.id, ownerOn());
         setEnter('settings');
         view = { screen: 'settings' };
@@ -1603,6 +1638,8 @@ export function mountApp(root: HTMLElement): void {
         return myGymView();
       case 'coachSettings':
         return coachSettingsView();
+      case 'claudeSettings':
+        return claudeSettingsView();
       case 'watchSettings':
         return watchSettingsView();
       case 'airpodsSettings':
@@ -1658,6 +1695,7 @@ export function mountApp(root: HTMLElement): void {
       case 'healthSettings':
       case 'progressPhotos':
       case 'coachSettings':
+      case 'claudeSettings':
       case 'watchSettings':
       case 'airpodsSettings':
       case 'headClip':
@@ -2630,7 +2668,7 @@ export function mountApp(root: HTMLElement): void {
 
   /** One turn: his message, the router's answer (chips → rules), both stored. */
   async function coachSend(
-    input: CoachInput,
+    input: CoachInput | { text: string; prefer: 'claude' },
     said: string,
     phase: CoachPhase,
     opts: { viaMic?: boolean } = {},
@@ -2659,7 +2697,10 @@ export function mountApp(root: HTMLElement): void {
       chatTyping = true;
       renderCoachViews();
       lastAppleTrace = null;
+      lastClaudeLog = null;
       const r = await router.ask(input, { coach: coachContext(phase), turns: thread });
+      // Claude's use counts, cap and status may have changed (also after a fallback).
+      if (claude) void refreshClaude();
       chatTyping = false;
       brainLog(r.source, opts.viaMic === true);
       const msg: ChatMessage = {
@@ -2715,6 +2756,8 @@ export function mountApp(root: HTMLElement): void {
           { couldntDo: [COULDNT_DO] },
         ),
         claudeWanted: coachSettings.claudeWanted,
+        // M12 slice 3: the card only offers setting Claude up; never in the web app.
+        claude: !native || !claude ? 'notNative' : claudeOfferStateNow(),
         offer: claudeOffer,
         today: todayDate(),
         phase,
@@ -2854,6 +2897,22 @@ export function mountApp(root: HTMLElement): void {
   }
 
   /** Ask again on an expired / dismissed card: what he asked before it, sent again. */
+  /** M12 slice 3: the user's text before message `id`, sent to Claude first (falls back). */
+  function askClaudeInstead(id: number): void {
+    const at = thread.findIndex((m) => m.id === id);
+    for (let i = at - 1; i >= 0; i--) {
+      const m = thread[i];
+      if (m?.role !== 'user') continue;
+      if (m.chips?.length) return; // chips never go to Claude
+      void coachSend({ text: m.text, prefer: 'claude' }, m.text, phaseNow());
+      return;
+    }
+  }
+
+  function claudeOfferStateNow(): 'notSetUp' | 'available' | 'unavailable' | 'notNative' {
+    return claudeStatusNow ? claudeOfferState(claudeStatusNow) : 'notSetUp';
+  }
+
   function askAgain(id: number): void {
     const at = thread.findIndex((m) => m.id === id);
     for (let i = at - 1; i >= 0; i--) {
@@ -2972,6 +3031,14 @@ export function mountApp(root: HTMLElement): void {
       allowTyping: true,
       inWorkout: sheet,
       ...(claudeOfferMsgId !== null ? { claudeOffer: { messageId: claudeOfferMsgId } } : {}),
+      // M12 slice 3: Ask Claude instead (only when Claude can answer now) + the privacy line.
+      claudeAvailable: native === true && claudeStatusNow?.available === true,
+      // The line only when questions can really go out: on, explainer accepted, key saved.
+      claudeOn:
+        native === true &&
+        coachSettings.claude?.on === true &&
+        coachSettings.claude.explainerOkAt !== undefined &&
+        claudeHasKey === true,
       focusBlocks: blocks,
       exerciseName,
       isFocusExercise: (exId, block) => isFocusExercise(exId, block.group, trainerCatalog),
@@ -3018,13 +3085,14 @@ export function mountApp(root: HTMLElement): void {
         const card = findLearnCard(LEARN_CARDS, learnId);
         if (card) openLearnCard(card, opener);
       },
-      // M13c: the Claude card's two answers. Nothing is sent: the key comes in a later release.
-      onClaudeWanted: () => {
+      // M12 slice 3: the Claude card's Set up opens Settings → Claude coach (nothing is sent).
+      onClaudeSetUp: () => {
         claudeOfferMsgId = null;
-        coachSettings = { ...coachSettings, claudeWanted: 'yes' };
-        void patchCoachRow({ claudeWanted: 'yes' }).catch(logDbError);
-        renderCoachViews();
+        closeChatSheet();
+        setEnter('settings');
+        openClaudeSettings();
       },
+      onAskClaude: (id) => askClaudeInstead(id),
       onClaudeDismiss: () => {
         claudeOfferMsgId = null;
         renderCoachViews();
@@ -3337,6 +3405,20 @@ export function mountApp(root: HTMLElement): void {
   let checkInRows: CheckIn[] = [];
   let coachTabEl: HTMLElement | null = null;
   let evalState: BrainEvalProps = { state: 'idle' };
+  // ---- M12 slice 3: the opt-in Claude coach (iPhone app only; the key stays in the Keychain) ----
+  let gymClaude: GymClaude | null = null;
+  let claude: ClaudeBrain | null = null;
+  const claudeUsage = claudeUsageStore(db);
+  /** Last Claude status (Ask Claude instead, the card, the Coach settings row). */
+  let claudeStatusNow: ClaudeStatus | null = null;
+  /** From `hasKey()` (never the key): null = not checked yet. */
+  let claudeHasKey: boolean | null = null;
+  let claudeTest: ClaudeTestState = { kind: 'idle' };
+  let claudeSave: ClaudeSaveState = { kind: 'idle' };
+  let claudeUsageView: { today: ClaudeUsageView; month: ClaudeUsageView } | undefined;
+  let claudeView: ClaudeSettingsView | null = null;
+  /** The Claude turn just answered (dev log: ids and numbers only). */
+  let lastClaudeLog: ClaudeLog | null = null;
   const REMINDERS_KEY = 'reminders';
   const CHECK_IN_TEXT = 'Check-in: how did this week feel?';
   const CHECK_IN_VIEWS: readonly CheckInQuestionView[] = CHECK_IN_QUESTIONS.map((q) => ({
@@ -3363,6 +3445,8 @@ export function mountApp(root: HTMLElement): void {
         ...(o.claudeWanted === 'yes' || o.claudeWanted === 'later' || o.claudeWanted === 'no'
           ? { claudeWanted: o.claudeWanted }
           : {}),
+        // M12 slice 3: parsed with the defaults; a key-like field is dropped (never stored here).
+        ...(isRecord(o.claude) ? { claude: parseClaudeSettings(o.claude) } : {}),
       };
     } catch (err) {
       logDbError(err);
@@ -3434,8 +3518,22 @@ export function mountApp(root: HTMLElement): void {
 
     reminders = rm;
     const apple = appleBrain(gb, appleDeps);
+    // M12 slice 3: Claude, asked only while on + explainer accepted + key saved + under the cap.
+    const gc = (await import('../native/claude')).loadGymClaude();
+    gymClaude = gc;
+    const cb = claudeBrain(gc, {
+      ...(appleDeps.extras ? { extras: appleDeps.extras } : {}),
+      usage: claudeUsage,
+      settings: async () => (await loadCoachSettings()).claude,
+      isOnline: () => navigator.onLine,
+      onLog: (log) => {
+        lastClaudeLog = log;
+      },
+    });
+    claude = cb;
     router = createRouter(
       [
+        cb,
         {
           id: 'apple',
           status: () => apple.status(),
@@ -3448,8 +3546,15 @@ export function mountApp(root: HTMLElement): void {
         },
         rulesBrain,
       ],
-      { notes: coachNoteStore(db) },
+      {
+        notes: coachNoteStore(db),
+        claudeNotes: coachClaudeNoteStore(db),
+        order: async () => brainOrderFor((await loadCoachSettings()).claude),
+      },
     );
+    void refreshClaude();
+    window.addEventListener('online', () => void refreshClaude());
+    window.addEventListener('offline', () => void refreshClaude());
     void refreshBrainStatus();
     void measureAppleWindow(gb);
     void syncReminders();
@@ -3466,10 +3571,39 @@ export function mountApp(root: HTMLElement): void {
       source === 'apple' || (source === 'rules' && lastAppleTrace?.route === 'rules')
         ? lastAppleTrace
         : null;
+    // M12 slice 3: Claude's turn (or its failure before a fallback): numbers only, never text,
+    // never the key or a request id.
+    const c = lastClaudeLog;
+    const claudeFields = c
+      ? c.ok
+        ? {
+            claude: {
+              ok: true,
+              latencyMs: c.trace.latencyMs,
+              ...(c.trace.httpStatus !== undefined ? { httpStatus: c.trace.httpStatus } : {}),
+              ...(c.trace.model ? { model: c.trace.model } : {}),
+              ...(c.trace.usage ? { usage: { ...c.trace.usage } } : {}),
+              ...(c.trace.costUsd !== undefined ? { costUsd: c.trace.costUsd } : {}),
+              action: c.trace.action,
+              calls: c.trace.calls.map((x) => (TOOL_NAMES.has(x.name) ? x.name : '?')),
+            },
+          }
+        : {
+            claude: {
+              ok: false,
+              code: c.code,
+              latencyMs: c.latencyMs,
+              sent: c.sent,
+              ...(c.httpStatus !== undefined ? { httpStatus: c.httpStatus } : {}),
+              ...(c.usage ? { usage: { ...c.usage } } : {}),
+            },
+          }
+      : {};
     rec((r) =>
       r.logEvent('coachBrain', {
         brain: source,
         mic,
+        ...claudeFields,
         ...(t
           ? {
               action: t.action,
@@ -3794,13 +3928,182 @@ export function mountApp(root: HTMLElement): void {
     render();
     window.scrollTo(0, 0);
     void refreshBrainStatus();
+    void refreshClaude();
+  }
+
+  // ---------- M12 slice 3: Claude coach ----------
+
+  /** Re-reads the key flag (never the key), Claude's status and the use counts; re-renders. */
+  async function refreshClaude(): Promise<void> {
+    if (!native || !gymClaude || !claude) return;
+    try {
+      claudeHasKey = (await gymClaude.hasKey()).hasKey;
+    } catch {
+      claudeHasKey = null;
+    }
+    try {
+      claudeStatusNow = await claude.status();
+    } catch {
+      claudeStatusNow = null;
+    }
+    try {
+      const u = await claudeUsage.load();
+      const today = usageDay(Date.now());
+      const model = coachSettings.claude?.model ?? DEFAULT_CLAUDE_MODEL;
+      const t = todayTotals(u, today);
+      const m = monthTotals(u, today);
+      claudeUsageView = {
+        today: { questions: t.requests, costUsd: costEstimate(t, model) },
+        month: { questions: m.requests, costUsd: costEstimate(m, model) },
+      };
+    } catch (err) {
+      logDbError(err);
+    }
+    if (view.screen === 'claudeSettings' || view.screen === 'coachSettings') render();
+    else if (view.screen === 'coach') renderCoachViews();
+  }
+
+  function claudeSettingsNow(): ClaudeSettings {
+    return coachSettings.claude ?? parseClaudeSettings(undefined);
+  }
+
+  /** Saves `patch` into coach.claude (merged with what's stored), then refreshes. */
+  async function patchClaude(patch: Partial<ClaudeSettings>): Promise<void> {
+    const next: ClaudeSettings = { ...claudeSettingsNow(), ...patch };
+    coachSettings = { ...coachSettings, claude: next };
+    try {
+      await patchCoachRow({ claude: next });
+    } catch (err) {
+      logDbError(err);
+    }
+    await refreshClaude();
+  }
+
+  /** Back from Claude coach: Coach settings when opened from its row, else Settings. */
+  let claudeBackToCoach = false;
+
+  function openClaudeSettings(fromCoachSettings = false): void {
+    claudeBackToCoach = fromCoachSettings;
+    rememberSettingsScroll();
+    claudeView = null;
+    claudeTest = { kind: 'idle' };
+    claudeSave = { kind: 'idle' };
+    view = { screen: 'claudeSettings' };
+    render();
+    window.scrollTo(0, 0);
+    void refreshClaude();
+  }
+
+  function claudeProps(): ClaudeSettingsProps {
+    return {
+      native: Boolean(native),
+      settings: claudeSettingsNow(),
+      models: CLAUDE_MODELS.map((m) => ({
+        id: m.id,
+        label: m.label,
+        per100Usd: perHundredQuestions(m.id),
+      })),
+      defaultModel: DEFAULT_CLAUDE_MODEL,
+      key:
+        claudeHasKey === null
+          ? { kind: 'checking' }
+          : claudeHasKey
+            ? { kind: 'saved' }
+            : { kind: 'none' },
+      test: claudeTest,
+      save: claudeSave,
+      usage: claudeUsageView,
+      pricesCheckedOn: CLAUDE_PRICES_CHECKED_ON,
+    };
+  }
+
+  function claudeSettingsView(): HTMLElement {
+    if (claudeView) {
+      claudeView.update(claudeProps());
+      return claudeView.el;
+    }
+    const rerender = () => {
+      if (view.screen === 'claudeSettings') render();
+    };
+    claudeView = createClaudeSettings(claudeProps(), {
+      onBack: () => {
+        claudeView = null;
+        if (claudeBackToCoach) openCoachSettings();
+        else backToSettings();
+      },
+      onTurnOn: () => void patchClaude({ on: true, explainerOkAt: Date.now() }),
+      onTurnOff: () => void patchClaude({ on: false }),
+      onSaveKey: (key) => {
+        // The key lives only in this handler on its way to the Keychain; never stored in JS.
+        const gc = gymClaude;
+        if (!gc) return;
+        claudeSave = { kind: 'saving' };
+        rerender();
+        gc.setKey(key).then(
+          async () => {
+            claudeSave = { kind: 'idle' };
+            claudeTest = { kind: 'idle' };
+            // Re-arm the once-only "no key yet" note for a later remove.
+            await refreshClaude();
+          },
+          (err: unknown) => {
+            const code = (err as { code?: unknown } | null)?.code;
+            claudeSave = { kind: 'error', reason: code === 'invalidKey' ? 'shape' : 'failed' };
+            rerender();
+          },
+        );
+      },
+      onTestKey: () => {
+        const gc = gymClaude;
+        if (!gc) return;
+        claudeTest = { kind: 'testing' };
+        rerender();
+        gc.testKey().then(
+          (r) => {
+            claudeTest = r.ok ? { kind: 'ok' } : { kind: 'error', code: r.code };
+            rerender();
+          },
+          (err: unknown) => {
+            const code = (err as { code?: unknown } | null)?.code;
+            claudeTest = {
+              kind: 'error',
+              code: code === 'offline' || code === 'timeout' ? code : 'auth',
+            };
+            rerender();
+          },
+        );
+      },
+      onRemoveKey: () => {
+        const gc = gymClaude;
+        if (!gc) return;
+        void gc
+          .removeKey()
+          .catch(() => undefined)
+          .then(async () => {
+            claudeTest = { kind: 'idle' };
+            // The "no key yet" note may show once more after a remove.
+            await patchCoachRow({ claudeNotes: {} }).catch(logDbError);
+            await refreshClaude();
+          });
+      },
+      onModel: (id) => void patchClaude({ model: id }),
+      onDailyCap: (cap) => void patchClaude({ dailyCap: cap }),
+      onOrder: (order) => void patchClaude({ order }),
+    });
+    return claudeView.el;
   }
 
   function coachSettingsView(): HTMLElement {
     return coachSettingsScreen(
-      { status: brainStatus, speakReplies: coachSettings.speakReplies, checking: brainChecking },
+      {
+        status: brainStatus,
+        speakReplies: coachSettings.speakReplies,
+        checking: brainChecking,
+        ...(native ? { claude: claudeRowState(coachSettings.claude, claudeHasKey === true) } : {}),
+      },
       {
         onBack: backToSettings,
+        ...(native ? { onClaude: () => openClaudeSettings(true) } : {}),
         onSpeakReplies: (v) => {
           coachSettings = { ...coachSettings, speakReplies: v };
           void patchCoachRow({ speakReplies: v }).catch(logDbError);
@@ -4139,6 +4442,12 @@ export function mountApp(root: HTMLElement): void {
               : {}),
             ...(native
               ? {
+                  claude: async () =>
+                    gymClaude ?? (await import('../native/claude')).loadGymClaude(),
+                }
+              : {}),
+            ...(native
+              ? {
                   watch: async () => {
                     const w = watchHost.bridge() ?? (await loadWatch());
                     return w;
@@ -4189,15 +4498,91 @@ export function mountApp(root: HTMLElement): void {
     if (view.screen === 'brainEval') render();
   }
 
+  /** M12 slice 3: which brain the owner eval runs on (Claude only in the iPhone app). */
+  let evalBrain: 'apple' | 'claude' = 'apple';
+
   function brainEvalView(): HTMLElement {
+    const withClaude = native === true && gymClaude !== null;
     return brainEvalScreen(
-      { ...evalState, tokens: evalTokens },
+      {
+        ...evalState,
+        tokens: evalTokens,
+        ...(withClaude
+          ? {
+              brain: evalBrain,
+              claude: { model: claudeSettingsNow().model, ...(evalState.claude ?? {}) },
+            }
+          : {}),
+      },
       {
         onBack: backToSettings,
-        onRun: () => void runEval(),
+        onRun: () => void (evalBrain === 'claude' ? runClaudeEval(false) : runEval()),
         onExport: () => exportEval(),
+        ...(withClaude
+          ? {
+              onBrain: (b: 'apple' | 'claude') => {
+                evalBrain = b;
+                const prev = evalState.report;
+                evalState = { state: 'idle', ...(prev ? { report: prev } : {}) };
+                render();
+              },
+              onConfirm: () => void runClaudeEval(true),
+              onCancelConfirm: () => {
+                const prev = evalState.report;
+                evalState = { state: 'idle', ...(prev ? { report: prev } : {}) };
+                render();
+              },
+            }
+          : {}),
       },
     );
+  }
+
+  /** Claude eval: first the cost estimate (nothing sent); `confirmed` runs it. */
+  async function runClaudeEval(confirmed: boolean): Promise<void> {
+    const gc = gymClaude;
+    if (evalState.state === 'running' || !gc) return;
+    const prev = evalState.report;
+    const model = claudeSettingsNow().model;
+    evalState = { state: 'running', ...(prev ? { report: prev } : {}) };
+    render();
+    try {
+      const res = await runBrainEval({
+        brain: {
+          kind: 'claude',
+          bridge: gc,
+          model,
+          usage: claudeUsage,
+          ...(confirmed ? { confirmed: true } : {}),
+        },
+        program,
+        catalog: trainerCatalog,
+        now: () => now(),
+        onProgress: (done, total) => {
+          if (total <= 0) return;
+          evalState = { ...evalState, progress: { done, total } };
+          if (view.screen === 'brainEval') render();
+        },
+      });
+      if (res.ok) evalState = { state: 'done', report: res.report };
+      else if ('confirm' in res)
+        evalState = {
+          state: 'confirm',
+          claude: { model, estimate: res.confirm },
+          ...(prev ? { report: prev } : {}),
+        };
+      else
+        evalState = {
+          state: 'idle',
+          claude: { model, reason: res.reason },
+          ...(prev ? { report: prev } : {}),
+        };
+    } catch (err) {
+      logDbError(err);
+      evalState = { state: 'idle', ...(prev ? { report: prev } : {}) };
+    }
+    if (confirmed) void refreshClaude();
+    if (view.screen === 'brainEval') render();
   }
 
   async function runEval(): Promise<void> {
@@ -4260,6 +4645,7 @@ export function mountApp(root: HTMLElement): void {
     },
     logError: (err) => logDbError(err),
     owner: () => ownerOn(),
+    claudeKeySaved: async () => (gymClaude ? (await gymClaude.hasKey()).hasKey : false),
   });
   let tour: WhatsNewTour | null = null;
   let tourChecking = false;
@@ -4393,6 +4779,10 @@ export function mountApp(root: HTMLElement): void {
       case 'settings/headclip':
         setEnter('settings');
         void openHeadClip();
+        return;
+      case 'settings/claude':
+        setEnter('settings');
+        openClaudeSettings();
         return;
       default: {
         const unhandled: never = route;

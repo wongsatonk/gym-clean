@@ -1,7 +1,15 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TrainerState } from '../core/types';
-import { GymDb, getLengthUnit, getTextSize, getUnitPrefs, setTextSize, setUnit, setUnitPrefs } from './db';
+import {
+  GymDb,
+  getLengthUnit,
+  getTextSize,
+  getUnitPrefs,
+  setTextSize,
+  setUnit,
+  setUnitPrefs,
+} from './db';
 import {
   BACKUP_FORMAT,
   BACKUP_TABLES,
@@ -1104,7 +1112,12 @@ describe('M13b one-sided sets in backups', () => {
 
   it('round-trips a set’s per-side counts', async () => {
     await a.sets.add({ ...SET_ROW, reps: 11, partials: 0, sides: SIDES });
-    await a.sets.add({ ...SET_ROW, setIndex: 1, reps: 9, sides: { right: { reps: 9, partials: 0 } } });
+    await a.sets.add({
+      ...SET_ROW,
+      setIndex: 1,
+      reps: 9,
+      sides: { right: { reps: 9, partials: 0 } },
+    });
     const file = await exportAll(a, { appVersion: 't', now: T0 });
     await importAll(b, viaFile(file));
     const rows = (await b.sets.toArray()).sort((x, y) => x.setIndex - y.setIndex);
@@ -1134,7 +1147,10 @@ describe('M13b one-sided sets in backups', () => {
     ];
     for (const sides of bad) {
       const f = await exportAll(a, { appVersion: 't', now: T0 });
-      const text = JSON.stringify({ ...f, tables: { ...f.tables, sets: [{ ...SET_ROW, id: 1, sides }] } });
+      const text = JSON.stringify({
+        ...f,
+        tables: { ...f.tables, sets: [{ ...SET_ROW, id: 1, sides }] },
+      });
       let err: unknown = null;
       try {
         validateBackup(b, text);
@@ -1241,7 +1257,9 @@ describe('M13d unit and text-size rows in backups', () => {
   it('a 1.16.1 backup without the rows restores with the fallbacks (length follows the weight unit)', async () => {
     await setUnit(a, 'lb');
     const file = await exportAll(a, { appVersion: '1.16.1', now: T0 });
-    expect((file.tables.settings ?? []).map((r) => (r as { key: string }).key)).not.toContain('lengthUnit');
+    expect((file.tables.settings ?? []).map((r) => (r as { key: string }).key)).not.toContain(
+      'lengthUnit',
+    );
     // This phone had picked other units and a size; the restore replaces settings with the file's.
     await setUnitPrefs(b, { weight: 'kg', length: 'cm' });
     await setTextSize(b, 'large');
@@ -1249,5 +1267,53 @@ describe('M13d unit and text-size rows in backups', () => {
     expect(await getLengthUnit(b)).toBe('in');
     expect(await getUnitPrefs(b)).toEqual({ weight: 'lb', length: 'in' });
     expect(await getTextSize(b)).toBe('standard');
+  });
+});
+
+describe('M12 slice 3 Claude settings and usage in backups', () => {
+  const CLAUDE = {
+    on: true,
+    model: 'claude-haiku-5-5',
+    dailyCap: 10,
+    order: 'appleFirst',
+    explainerOkAt: T0,
+  };
+  const USAGE = {
+    days: {
+      '2026-01-05': {
+        requests: 3,
+        inputTokens: 6000,
+        outputTokens: 400,
+        cacheReadTokens: 5000,
+        cacheWriteTokens: 1000,
+      },
+    },
+  };
+
+  it("backs up coach.claude, claudeNotes and 'claudeUsage' (counts only, no key-like field)", async () => {
+    await seed(a);
+    await a.settings.bulkPut([
+      {
+        key: 'coach',
+        value: {
+          claude: { ...CLAUDE, apiKey: 'sk-ant-test-0000000000000000AAAA' },
+          claudeNotes: { noKey: T0, capReachedDay: '2026-01-05' },
+        },
+      },
+      { key: 'claudeUsage', value: USAGE },
+    ]);
+    const text = viaFile(await exportAll(a, { appVersion: 't', now: T0 }));
+    expect(text).not.toMatch(/sk-ant/);
+    expect(text).not.toMatch(/api[-_]?key/i);
+    const rows = JSON.parse(text).tables.settings as { key: string; value: unknown }[];
+    expect(rows.find((r) => r.key === 'coach')?.value).toEqual({
+      claude: CLAUDE,
+      claudeNotes: { noKey: T0, capReachedDay: '2026-01-05' },
+    });
+    expect(rows.find((r) => r.key === 'claudeUsage')?.value).toEqual(USAGE);
+
+    await importAll(b, text);
+    expect((await b.settings.get('claudeUsage'))?.value).toEqual(USAGE);
+    expect(((await b.settings.get('coach'))?.value as { claude?: unknown }).claude).toEqual(CLAUDE);
   });
 });

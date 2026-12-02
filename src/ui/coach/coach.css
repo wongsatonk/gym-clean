@@ -473,7 +473,7 @@
 }
 
 /* M13d task 40f: the two answers are same-size round buttons side by side (coachButtons.css).
-   .co-wanted stays neutral like "Not now": a consent choice gets equal weight, no orange nudge (main, M13c 6d). */
+   .co-setup stays neutral like "Not now": a consent choice gets equal weight, no orange nudge (main, M13c 6d). */
 .co-actions {
   display: flex;
   flex-direction: column;

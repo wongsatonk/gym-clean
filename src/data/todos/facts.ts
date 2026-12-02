@@ -21,6 +21,10 @@
  *
  * M13b (Checkpoint K2): working sets whose `sides` hold both a right and a left count (a count of
  * sets; the per-side numbers stay put).
+ *
+ * M12 slice 3 (Checkpoint N): coach messages with `source: 'claude'`, and `claudeKeySaved` from
+ * `opts.claudeKeySaved` (the app passes the GymClaude bridge's `hasKey` boolean; the key lives in
+ * the iPhone Keychain, so nothing in the db says whether one is saved, and nothing here reads it).
  */
 import { checkInStatus } from '../../core/checkIn/checkIn';
 import { ruleStatus } from '../../core/exercises';
@@ -98,7 +102,7 @@ export async function gatherFacts(
   db: GymDb,
   platform: TodoFacts['platform'],
   now: number,
-  opts: { buildId?: string } = {},
+  opts: { buildId?: string; claudeKeySaved?: boolean } = {},
 ): Promise<TodoFacts> {
   const counts = Object.fromEntries(FACT_COUNTS.map((k) => [k, 0])) as Record<FactCount, number>;
   const flags = Object.fromEntries(FACT_FLAGS.map((k) => [k, false])) as Record<FactFlag, boolean>;
@@ -108,6 +112,11 @@ export async function gatherFacts(
   counts.appleReplies = await db.chatMessages
     .filter((m) => m.role === 'coach' && m.source === 'apple')
     .count();
+  // M12 slice 3: Claude's replies; the key-saved flag is the bridge's answer, passed in.
+  counts.claudeReplies = await db.chatMessages
+    .filter((m) => m.role === 'coach' && m.source === 'claude')
+    .count();
+  flags.claudeKeySaved = opts.claudeKeySaved === true;
   counts.micMessages = await db.chatMessages
     .filter((m) => m.role === 'user' && m.viaMic === true)
     .count();

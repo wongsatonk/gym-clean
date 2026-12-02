@@ -65,6 +65,13 @@
 //                                            #   Settings Units/Display, Fuel, weigh-in, Exercise,
 //                                            #   Rest, Text size Larger, pressed / reduced motion:
 //                                            #   m13d-verify-*.png
+//   node scripts/screenshots.mjs m12s3 [setup|on|ask|eval|pwa]
+//                                            # M12 slice 3 Claude coach (fake GymBrain + GymClaude,
+//                                            #   made-up key): offer card, settings off / What is
+//                                            #   sent / explainer / key saved + usage, Claude reply,
+//                                            #   fallback note, Ask Claude instead, Self-check row,
+//                                            #   About exceptions, eval confirm, PWA line:
+//                                            #   m12s3-*.png
 //
 // For each screen it records document.documentElement.scrollWidth, console errors/warnings and
 // page errors, and prints a JSON summary. The fake camera plays the synthetic curl clip
@@ -6124,6 +6131,354 @@ async function m14(browser, only) {
   if (!only || only === 'tour') await m14Tour(browser);
 }
 
+// ---- M12 slice 3: Claude coach (1.18.0), fake GymBrain + fake GymClaude (made-up key/replies) ----
+const M12S3_RELEASE = '1.18.0';
+const M12S3_TODAY = '2026-11-13';
+const M12S3_KEY = 'sk-ant-api03-shotFAKEkeyQx7Zr2Lm9Wd4Hs6Tp1Nb8Vc3Jy5-madeup';
+const M12S3_CLAUDE_TEXT = 'Claude here: keep the bar path close and breathe out on the way up.';
+const M12S3_APPLE_TEXT = 'Keep your elbows tucked on the bench today.';
+const M12S3_ON = { on: true, explainerOkAt: new Date(2026, 10, 12, 9).getTime(), model: 'claude-sonnet-5-5', dailyCap: 30, order: 'claudeFirst' };
+
+async function m12s3Phone(browser, { native = true, keySaved = false, apple = { available: true }, owner = false, seen = M12S3_RELEASE, rows = {} } = {}) {
+  const p = await m13dPhone(browser);
+  const { page } = p;
+  p.anthropic = [];
+  page.on('request', (r) => { if (r.url().includes('anthropic')) p.anthropic.push(r.url()); });
+  await page.addInitScript(({ ownerOn, release, seen, rows }) => {
+    const proto = IDBFactory.prototype;
+    const open = proto.open;
+    let fresh = false;
+    proto.open = function (name, version) {
+      const req = version === undefined ? open.call(this, name) : open.call(this, name, version);
+      if (name !== 'gym-clean') return req;
+      req.addEventListener('upgradeneeded', (e) => { if (e.oldVersion === 0) fresh = true; });
+      req.addEventListener('success', () => {
+        if (!fresh) return;
+        const db = req.result;
+        if (!db.objectStoreNames.contains('settings')) return;
+        fresh = false;
+        const store = db.transaction('settings', 'readwrite').objectStore('settings');
+        store.put({ key: 'intakeSkipped', value: Date.now() });
+        store.put({ key: 'permissionCatchUp', value: release });
+        store.put({ key: 'trainerKit', value: { warmups: 'off' } });
+        store.put({ key: 'whatsNew', value: { seenRelease: seen } });
+        if (ownerOn) store.put({ key: 'ownerMode', value: { on: true, setAt: Date.now(), by: 'existing' } });
+        for (const [key, value] of Object.entries(rows)) store.put({ key, value });
+      });
+      return req;
+    };
+  }, { ownerOn: owner, release: M12S3_RELEASE, seen, rows });
+  await page.addInitScript(({ native, keySaved, apple, claudeText, appleText }) => {
+    const cap = window.Capacitor ?? {};
+    cap.isNativePlatform = () => native;
+    cap.getPlatform = () => (native ? 'ios' : 'web');
+    const brain = { availabilityCalls: 0, requests: [] };
+    window.__gymBrain = brain;
+    const GymBrain = {
+      availability: () => { brain.availabilityCalls++; return Promise.resolve({ ...apple }); },
+      respond: (req) => { brain.requests.push(1); return Promise.resolve({ text: appleText, toolCalls: [], latencyMs: 420 }); },
+      prewarm: () => Promise.resolve({}),
+      measure: () => Promise.resolve({ instructions: 1180, tools: 1420, prompt: 950, contextSize: 4096 }),
+    };
+    const state = { keySaved, savedAt: keySaved ? 1_700_000_000_000 : undefined, calls: [], bodies: [], queue: [] };
+    window.__gymClaude = state;
+    let key = keySaved ? 'sk-ant-preseeded-made-up' : null;
+    window.__gymClaudeKeyIs = (k) => key === k;
+    const okBody = JSON.stringify({ id: 'msg_fake_00', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5',
+      content: [{ type: 'text', text: claudeText }], stop_reason: 'end_turn', usage: { input_tokens: 2400, output_tokens: 40 } });
+    const GymClaude = {
+      hasKey: () => { state.calls.push('hasKey'); return Promise.resolve(state.keySaved ? { hasKey: true, savedAt: state.savedAt } : { hasKey: false }); },
+      setKey: (o) => { state.calls.push('setKey'); key = o.key; state.keySaved = true; state.savedAt = Date.now(); return Promise.resolve({}); },
+      removeKey: () => { state.calls.push('removeKey'); key = null; state.keySaved = false; return Promise.resolve({}); },
+      testKey: () => { state.calls.push('testKey'); return Promise.resolve({ ok: true }); },
+      send: (o) => {
+        state.calls.push('send');
+        state.bodies.push(JSON.parse(o.body));
+        if (!state.keySaved) return Promise.reject(Object.assign(new Error('no key'), { code: 'noKey' }));
+        const step = state.queue.shift() ?? { status: 200, body: okBody };
+        return Promise.resolve({ status: step.status, body: step.body, requestId: 'req_fake' });
+      },
+    };
+    cap.Plugins = { ...(cap.Plugins ?? {}), GymBrain, GymClaude };
+    window.Capacitor = cap;
+  }, { native, keySaved, apple, claudeText: M12S3_CLAUDE_TEXT, appleText: M12S3_APPLE_TEXT });
+  return p;
+}
+
+async function m12s3Open(p) {
+  await p.page.goto(BASE + '/');
+  await p.page.locator('[data-cal]').first().waitFor({ timeout: 20_000 });
+  await pollUntil(() => p.page.evaluate(() => (window.__gymClaude?.calls ?? []).includes('hasKey')), 15_000).catch(() => {});
+}
+
+async function m12s3Coach(page) {
+  await page.locator('[data-tab="coach"]').click();
+  await page.locator('[data-screen="coach"]').waitFor();
+  await page.waitForTimeout(800);
+}
+
+async function m12s3Ask(page, text) {
+  const coach = page.locator('[data-screen="coach"]');
+  const items = coach.locator('li.chat-item-coach');
+  const users = coach.locator('.cs-msg-user');
+  const before = await items.count();
+  const mine = await users.count();
+  for (let i = 0; i < 15 && (await users.count()) === mine; i++) {
+    await coach.getByLabel('Ask the coach').fill(text);
+    await coach.getByRole('button', { name: 'Send' }).click();
+    await page.waitForTimeout(500);
+  }
+  await page.waitForFunction((n) => document.querySelectorAll('[data-screen="coach"] li.chat-item-coach').length > n, before, { timeout: 15_000 });
+  await page.waitForFunction(() => !document.querySelector('[data-screen="coach"] [data-chat-typing]'), null, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  const reply = items.last();
+  return {
+    reply,
+    source: await reply.locator('[data-chat-source]').first().getAttribute('data-chat-source').catch(() => null),
+    badge: (await reply.locator('[data-chat-source]').first().textContent().catch(() => null))?.trim(),
+    note: (await reply.locator('[data-chat-note]').first().textContent({ timeout: 500 }).catch(() => null))?.trim() ?? null,
+  };
+}
+
+async function m12s3Shot(p, name, extra = {}, opts = {}) {
+  await p.page.waitForTimeout(opts.wait ?? 450);
+  const sizes = await m13cSizes(p.page, opts.scope);
+  await shot(p.page, p.log, `m12s3-${name}`, { sizes, ...extra });
+}
+
+async function m12s3KeyLeak(page) {
+  return page.evaluate((k) => document.documentElement.outerHTML.includes(k) || document.documentElement.outerHTML.includes('sk-ant')
+    || [...document.querySelectorAll('input, textarea')].some((i) => i.value.includes(k)), M12S3_KEY);
+}
+
+async function m12s3Done(p, flow) {
+  flow.claudeCalls = await p.page.evaluate(() => window.__gymClaude?.calls.filter((c) => c !== 'hasKey') ?? null);
+  flow.offsite = p.offsite;
+  flow.anthropic = p.anthropic;
+  flow.spoken = await p.page.evaluate(() => window.__spoken);
+  flow.console = [...p.log];
+  results.push(flow);
+  await p.ctx.close();
+}
+
+/** Card (Apple not eligible, Claude off) → Set up → settings off + What is sent → explainer → on → key saved. */
+async function m12s3Setup(browser) {
+  const p = await m12s3Phone(browser, { apple: { available: false, reason: 'deviceNotEligible' } });
+  const { page } = p;
+  const flow = { flow: 'm12s3-setup' };
+  await m12s3Open(p);
+  await m12s3Coach(page);
+  const r = await m12s3Ask(page, 'What is the capital of France?');
+  flow.cardReplySource = r.source;
+  const card = page.locator('[data-claude-offer]');
+  await card.waitFor({ timeout: 10_000 });
+  await card.scrollIntoViewIfNeeded();
+  flow.cardText = (await card.innerText()).replace(/\s+/g, ' ');
+  await m12s3Shot(p, 'offer-card', { cardText: flow.cardText }, { scope: '[data-screen="coach"]' });
+  const setUp = card.locator('[data-claude-offer-setup]');
+  await setUp.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  flow.setUpButton = await setUp.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { text: el.textContent.trim(), top: Math.round(r.top), h: Math.round(r.height), w: Math.round(r.width), hitIsButton: el === hit || el.contains(hit) };
+  });
+  await m12s3Shot(p, 'offer-card-setup', flow.setUpButton, { scope: '[data-screen="coach"]' });
+  await setUp.click();
+  const scr = page.locator('main[data-screen="claude-settings"]');
+  await scr.waitFor();
+  flow.offState = await scr.getAttribute('data-claude-state');
+  await m12s3Shot(p, 'settings-off', { state: flow.offState }, { scope: 'main[data-screen="claude-settings"]' });
+  const what = scr.locator('[data-claude-what]');
+  await what.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  flow.whatText = (await what.innerText()).replace(/\s+/g, ' ');
+  await m12s3Shot(p, 'settings-what-sent', { whatText: flow.whatText }, { scope: 'main[data-screen="claude-settings"]' });
+  await scr.locator('[data-claude-turn-on]').scrollIntoViewIfNeeded();
+  await scr.locator('[data-claude-turn-on]').click();
+  await page.waitForFunction(() => document.querySelector('main[data-screen="claude-settings"]')?.getAttribute('data-claude-state') === 'explainer');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  flow.explainerText = (await scr.innerText()).replace(/\s+/g, ' ').slice(0, 900);
+  flow.coachBeforeUnderstand = await m13dSetting(page, 'coach');
+  await m12s3Shot(p, 'explainer', {}, { scope: 'main[data-screen="claude-settings"]' });
+  await scr.locator('[data-claude-understand]').scrollIntoViewIfNeeded();
+  await m12s3Shot(p, 'explainer-understand', {}, { scope: 'main[data-screen="claude-settings"]' });
+  await scr.locator('[data-claude-understand]').click();
+  await page.waitForFunction(() => document.querySelector('main[data-screen="claude-settings"]')?.getAttribute('data-claude-state') === 'on');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await m12s3Shot(p, 'settings-on-no-key', {}, { scope: 'main[data-screen="claude-settings"]' });
+  const input = scr.locator('[data-claude-key-input]');
+  flow.inputAttrs = await input.evaluate((e) => ({ type: e.type, autocomplete: e.autocomplete, autocapitalize: e.getAttribute('autocapitalize'), spellcheck: e.getAttribute('spellcheck') }));
+  await input.fill(M12S3_KEY);
+  await scr.locator('[data-claude-key-save]').click();
+  await scr.locator('[data-claude-key-saved]').waitFor();
+  flow.keySavedText = (await scr.locator('[data-claude-key-saved]').textContent())?.trim();
+  flow.keyInPlugin = await page.evaluate((k) => window.__gymClaudeKeyIs(k), M12S3_KEY);
+  flow.keyInDom = await m12s3KeyLeak(page);
+  flow.coachSetting = await m13dSetting(page, 'coach');
+  await m12s3Done(p, flow);
+}
+
+/** Claude on, key saved, usage seeded: settings with usage, a Claude reply, a 529 fallback note, Self-check, About. */
+async function m12s3On(browser) {
+  const usage = { days: {
+    [M12S3_TODAY]: { requests: 12, inputTokens: 28_800, outputTokens: 600, cacheReadTokens: 14_000, cacheWriteTokens: 2_000 },
+    '2026-11-10': { requests: 20, inputTokens: 48_000, outputTokens: 1_000, cacheReadTokens: 20_000, cacheWriteTokens: 2_000 },
+  } };
+  const p = await m12s3Phone(browser, { keySaved: true, rows: { coach: { claude: M12S3_ON }, claudeUsage: usage } });
+  const { page } = p;
+  const flow = { flow: 'm12s3-on' };
+  await m12s3Open(p);
+  await page.locator('[data-tab="settings"]').click();
+  await page.locator('[data-coach-settings-open]').click();
+  const row = page.locator('[data-claude-open]');
+  await row.waitFor();
+  flow.coachRow = (await row.innerText()).replace(/\s+/g, ' ');
+  await row.click();
+  const scr = page.locator('main[data-screen="claude-settings"]');
+  await scr.waitFor();
+  await page.waitForTimeout(600);
+  flow.state = await scr.getAttribute('data-claude-state');
+  flow.screenText = (await scr.innerText()).replace(/\s+/g, ' ');
+  await m12s3Shot(p, 'settings-key-saved', { state: flow.state }, { scope: 'main[data-screen="claude-settings"]' });
+  const usageEl = scr.getByText(/questions · about US\$/).first();
+  if (await usageEl.count()) await usageEl.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  else await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
+  await m12s3Shot(p, 'settings-usage', {}, { scope: 'main[data-screen="claude-settings"]' });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await m12s3Shot(p, 'settings-bottom', {}, { scope: 'main[data-screen="claude-settings"]' });
+  // Coach: a Claude reply with its badge.
+  for (let i = 0; i < 3 && !(await page.locator('[data-tab="coach"]').isVisible()); i++) await page.locator('main [data-back]').first().click();
+  await m12s3Coach(page);
+  flow.privacyLine = await page.locator('[data-screen="coach"] [data-chat-privacy]').getAttribute('data-chat-privacy').catch(() => null);
+  const a = await m12s3Ask(page, 'Any thoughts on how today should go?');
+  flow.reply = { source: a.source, badge: a.badge, note: a.note };
+  await page.locator('[data-screen="coach"] .cs-msg-user').last().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await m12s3Shot(p, 'claude-reply', flow.reply, { scope: '[data-screen="coach"]' });
+  // 529 → Apple answers with the busy note.
+  await page.evaluate(() => window.__gymClaude.queue.push({ status: 529, body: JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'made-up' } }) }));
+  const b = await m12s3Ask(page, 'Plan my week please');
+  flow.fallback = { source: b.source, badge: b.badge, note: b.note };
+  const noteEl = b.reply.locator('[data-chat-note]').first();
+  await noteEl.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+  await page.waitForTimeout(300);
+  flow.noteVisible = await noteEl.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + 20, r.top + r.height / 2);
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), uncovered: el === hit || el.contains(hit) };
+  });
+  await m12s3Shot(p, 'fallback-note', { ...flow.fallback, noteVisible: flow.noteVisible }, { scope: '[data-screen="coach"]' });
+  flow.sends = await page.evaluate(() => window.__gymClaude.calls.filter((c) => c === 'send').length);
+  flow.lastBody = await page.evaluate(() => {
+    const b = window.__gymClaude.bodies.at(-1) ?? {};
+    return { keys: Object.keys(b), model: b.model, tool_choice: b.tool_choice, output_config: b.output_config, fallbacks: b.fallbacks, tools: (b.tools ?? []).length };
+  });
+  // Self-check row.
+  await page.locator('[data-tab="settings"]').click();
+  await page.locator('[data-selfcheck-open]').scrollIntoViewIfNeeded();
+  await page.locator('[data-selfcheck-open]').click();
+  const check = page.locator('main[data-screen="selfcheck"] [data-check="claude"]');
+  await check.waitFor();
+  await pollUntil(async () => (await check.getAttribute('data-state')) === 'ok', 30_000).catch(() => {});
+  flow.selfCheck = { state: await check.getAttribute('data-state'), detail: (await check.locator('.selfcheck-detail').textContent().catch(() => null))?.trim() };
+  await check.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await m12s3Shot(p, 'selfcheck-row', flow.selfCheck, { scope: 'main[data-screen="selfcheck"]' });
+  // About: both exceptions.
+  for (let i = 0; i < 3 && !(await page.locator('[data-tab="settings"]').isVisible()); i++) await page.locator('main [data-back]').first().click();
+  await page.locator('[data-tab="settings"]').click();
+  await page.locator('[data-about-open]').scrollIntoViewIfNeeded();
+  await page.locator('[data-about-open]').click();
+  await page.waitForTimeout(500);
+  const exc = page.getByText(/exception/i).first();
+  if (await exc.count()) await exc.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  flow.aboutText = (await page.locator('main').first().innerText()).replace(/\s+/g, ' ');
+  await m12s3Shot(p, 'about-exceptions', {}, { scope: 'main' });
+  await page.evaluate(() => window.scrollBy(0, 500));
+  await m12s3Shot(p, 'about-exceptions-2', {}, { scope: 'main' });
+  await m12s3Done(p, flow);
+}
+
+/** Order Apple first → Apple answers → Ask Claude instead. */
+async function m12s3AskInstead(browser) {
+  const p = await m12s3Phone(browser, { keySaved: true, rows: { coach: { claude: { ...M12S3_ON, order: 'appleFirst' } } } });
+  const { page } = p;
+  const flow = { flow: 'm12s3-ask-instead' };
+  await m12s3Open(p);
+  await m12s3Coach(page);
+  const a = await m12s3Ask(page, 'Any thoughts on how today should go?');
+  flow.first = { source: a.source, badge: a.badge, note: a.note };
+  const btn = page.locator('[data-screen="coach"] [data-ask-claude]');
+  await btn.waitFor({ timeout: 10_000 });
+  await btn.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  flow.button = await btn.evaluate((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height) }; });
+  flow.sendsBefore = await page.evaluate(() => window.__gymClaude.calls.filter((c) => c === 'send').length);
+  await m12s3Shot(p, 'ask-claude-instead', flow.button, { scope: '[data-screen="coach"]' });
+  await btn.click();
+  await page.waitForFunction(() => window.__gymClaude.calls.includes('send'), null, { timeout: 10_000 });
+  await page.waitForTimeout(800);
+  const last = page.locator('[data-screen="coach"] li.chat-item-coach').last();
+  flow.after = { source: await last.locator('[data-chat-source]').first().getAttribute('data-chat-source').catch(() => null) };
+  await last.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+  await m12s3Shot(p, 'ask-claude-answered', flow.after, { scope: '[data-screen="coach"]' });
+  await m12s3Done(p, flow);
+}
+
+/** Owner mode: Coach eval → Claude → Run → the cost confirm (nothing sent before the tap). */
+async function m12s3Eval(browser) {
+  const p = await m12s3Phone(browser, { keySaved: true, owner: true, rows: { coach: { claude: M12S3_ON } } });
+  const { page } = p;
+  const flow = { flow: 'm12s3-eval' };
+  await m12s3Open(p);
+  await page.locator('[data-tab="settings"]').click();
+  await page.locator('[data-brain-eval-open]').scrollIntoViewIfNeeded();
+  await page.locator('[data-brain-eval-open]').click();
+  await page.locator('[data-eval-brain="claude"]').waitFor();
+  await page.locator('[data-eval-brain="claude"]').click();
+  await page.waitForTimeout(400);
+  await m12s3Shot(p, 'eval-claude-picked', {}, { scope: 'main' });
+  await page.locator('[data-eval-run]').click();
+  const box = page.locator('[data-eval-confirm-box]');
+  await box.waitFor({ timeout: 20_000 });
+  await box.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  flow.confirmText = (await box.innerText()).replace(/\s+/g, ' ');
+  flow.sendsAtConfirm = await page.evaluate(() => window.__gymClaude.calls.filter((c) => c === 'send').length);
+  await m12s3Shot(p, 'eval-confirm', { confirmText: flow.confirmText, sendsAtConfirm: flow.sendsAtConfirm }, { scope: 'main' });
+  await m12s3Done(p, flow);
+}
+
+/** Web app: What's New 1.18.0 → Try it → the one PWA line; the plugin never called. */
+async function m12s3Pwa(browser) {
+  const p = await m12s3Phone(browser, { native: false, keySaved: true, seen: '1.17.0', rows: { coach: { claude: M12S3_ON } } });
+  const { page } = p;
+  const flow = { flow: 'm12s3-pwa' };
+  await page.goto(BASE + '/');
+  await page.locator('main').first().waitFor();
+  const tour = page.locator('[data-tour="whats-new"]');
+  await tour.waitFor({ timeout: 20_000 });
+  flow.tourText = (await tour.innerText()).replace(/\s+/g, ' ').slice(0, 400);
+  await m12s3Shot(p, 'pwa-whats-new', {}, { scope: '[data-tour="whats-new"]' });
+  await page.locator('[data-wn="try"]').first().click();
+  const scr = page.locator('main[data-screen="claude-settings"]');
+  await scr.waitFor({ timeout: 10_000 });
+  flow.state = await scr.getAttribute('data-claude-state');
+  flow.text = (await scr.innerText()).replace(/\s+/g, ' ');
+  flow.pwaLine = (await scr.locator('[data-claude-pwa]').textContent().catch(() => null))?.trim();
+  await m12s3Shot(p, 'pwa-line', { state: flow.state, pwaLine: flow.pwaLine }, { scope: 'main[data-screen="claude-settings"]' });
+  // Coach settings in the PWA: no Claude row.
+  for (let i = 0; i < 3 && !(await page.locator('[data-tab="settings"]').isVisible()); i++) await page.locator('main [data-back]').first().click();
+  await page.locator('[data-tab="settings"]').click();
+  await page.locator('[data-coach-settings-open]').click();
+  await page.locator('main[data-screen="coach-settings"]').waitFor();
+  flow.claudeRows = await page.locator('[data-claude-row], [data-claude-open]').count();
+  await m12s3Done(p, flow);
+}
+
+async function m12s3(browser, only) {
+  if (!only || only === 'setup') await m12s3Setup(browser);
+  if (!only || only === 'on') await m12s3On(browser);
+  if (!only || only === 'ask') await m12s3AskInstead(browser);
+  if (!only || only === 'eval') await m12s3Eval(browser);
+  if (!only || only === 'pwa') await m12s3Pwa(browser);
+}
+
 const milestone = (process.argv[2] ?? 'm4').replace(/^--/, '');
 ensureFakeCamera();
 mkdirSync(OUT, { recursive: true });
@@ -6169,6 +6524,7 @@ try {
   else if (milestone === 'm1152') await m1152(browser, process.argv[3]);
   else if (milestone === 'm13d') await m13d(browser, process.argv[3]);
   else if (milestone === 'm14') await m14(browser, process.argv[3]);
+  else if (milestone === 'm12s3') await m12s3(browser, process.argv[3]);
   else throw new Error(`unknown milestone ${milestone}`);
   await browser.close();
   console.log(JSON.stringify(results, null, 2));

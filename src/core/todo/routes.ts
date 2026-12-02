@@ -16,6 +16,7 @@ const ROUTES: Record<AppRoute, true> = {
   'settings/progressPhotos': true,
   'fuel/measurements': true,
   'settings/coach': true,
+  'settings/claude': true,
   'settings/reminders': true,
   welcome: true,
   'settings/about': true,

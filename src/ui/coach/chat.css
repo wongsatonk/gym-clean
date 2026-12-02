@@ -145,6 +145,27 @@
   vertical-align: 1px;
 }
 
+/* M12 slice 3: Claude's badge has its own shape (a filled diamond) beside the word "Claude", so
+   the brains differ by word and shape, never by colour alone. */
+.chat-source[data-chat-source='claude']::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 10px;
+  background: currentColor;
+  transform: rotate(45deg);
+  vertical-align: 1px;
+}
+
+/* M12 slice 3: "Ask Claude instead" under an On-device AI / quick-replies answer (round 56px
+   button, its word beside the circle). Static: no motion beyond iconButton's own press look. */
+.chat-ask-claude {
+  align-self: flex-start;
+  margin-top: 4px;
+  max-width: 100%;
+}
+
 .chat-thinking {
   margin-left: 6px;
   font-size: var(--fs-body);

@@ -30,8 +30,9 @@ function strings(t: TodoTopic): string[] {
 }
 
 describe('TODO_TOPICS', () => {
-  it('has the 12 topics of the SPEC table plus the 1.13.0 to 1.17.0 ones, in order, with their checkpoints', () => {
+  it('has the 12 topics of the SPEC table plus the 1.13.0 to 1.18.0 ones, in order, with their checkpoints', () => {
     expect(TODO_TOPICS.map((t) => [t.id, t.checkpoint])).toEqual([
+      ['claude-coach', 'Checkpoint N'],
       ['wrist-ears', 'Checkpoint L'],
       ['easier-first-run', 'Checkpoint K4'],
       ['library-abs', 'Checkpoint K3'],
@@ -63,6 +64,7 @@ describe('TODO_TOPICS', () => {
       'library-abs': '1.16.0',
       'easier-first-run': '1.16.3',
       'wrist-ears': '1.17.0',
+      'claude-coach': '1.18.0',
     };
     for (const t of TODO_TOPICS) expect(t.since, t.id).toBe(since[t.id] ?? '1.12.0');
   });
@@ -79,6 +81,7 @@ describe('TODO_TOPICS', () => {
       'library-abs',
       'easier-first-run',
       'wrist-ears',
+      'claude-coach',
     ];
     expect(ids('1.13.0')).toEqual(
       TODO_TOPICS.map((t) => t.id).filter((id) => !after114.includes(id)),
@@ -90,6 +93,7 @@ describe('TODO_TOPICS', () => {
       'library-abs',
       'easier-first-run',
       'wrist-ears',
+      'claude-coach',
     ];
     expect(ids('1.14.0')).toEqual(
       TODO_TOPICS.map((t) => t.id).filter((id) => !after115.includes(id)),
@@ -97,16 +101,20 @@ describe('TODO_TOPICS', () => {
     const not = (...out: string[]) =>
       TODO_TOPICS.map((t) => t.id).filter((id) => !out.includes(id));
     expect(ids('1.15.0')).toEqual(
-      not('one-arm-sets', 'library-abs', 'easier-first-run', 'wrist-ears'),
+      not('one-arm-sets', 'library-abs', 'easier-first-run', 'wrist-ears', 'claude-coach'),
     );
-    expect(ids('1.15.1')).toEqual(not('library-abs', 'easier-first-run', 'wrist-ears'));
-    const upTo1162 = not('easier-first-run', 'wrist-ears');
+    expect(ids('1.15.1')).toEqual(
+      not('library-abs', 'easier-first-run', 'wrist-ears', 'claude-coach'),
+    );
+    const upTo1162 = not('easier-first-run', 'wrist-ears', 'claude-coach');
     expect(ids('1.16.0')).toEqual(upTo1162);
     // The 1.16.x patches (1.16.1 Coach acts, 1.16.2 coach facts) add no topic.
     expect(ids('1.16.2')).toEqual(upTo1162);
     // Checkpoint K4 comes with 1.16.3, Checkpoint L with 1.17.0.
-    expect(ids('1.16.3')).toEqual(not('wrist-ears'));
-    expect(ids('1.17.0')).toEqual(TODO_TOPICS.map((t) => t.id));
+    expect(ids('1.16.3')).toEqual(not('wrist-ears', 'claude-coach'));
+    // Checkpoint N comes with 1.18.0.
+    expect(ids('1.17.0')).toEqual(not('claude-coach'));
+    expect(ids('1.18.0')).toEqual(TODO_TOPICS.map((t) => t.id));
     expect(ids('1.11.0')).toEqual([]);
     // Data order is kept, and another list can be passed in.
     expect(topicsForRelease('1.12.0', [byId('trainer-kit-gym'), byId('resign')])).toEqual([
@@ -116,6 +124,7 @@ describe('TODO_TOPICS', () => {
 
   it('marks the iPhone-only topics native and only the re-sign topic recurring', () => {
     expect(TODO_TOPICS.filter((t) => t.platform === 'native').map((t) => t.id)).toEqual([
+      'claude-coach',
       'wrist-ears',
       'coach-iphone',
       'health-week',
@@ -181,12 +190,14 @@ describe('TODO_TOPICS', () => {
     expect(p('coach-iphone', 'mic')).toEqual({ min: 3 });
     expect(p('coach-iphone', 'check-in')).toEqual({ min: 1 });
     expect(p('one-arm-sets', 'one-arm-set')).toEqual({ min: 1 });
+    expect(p('claude-coach', 'claude-answers')).toEqual({ min: 5 });
   });
 
   it('has the auto steps of the SPEC table', () => {
     expect(
       Object.fromEntries(TODO_TOPICS.map((t) => [t.id, autos(t).map((s) => s.detector)])),
     ).toEqual({
+      'claude-coach': ['claudeKeySaved', 'claudeAnswers'],
       'wrist-ears': [],
       'easier-first-run': [],
       'library-abs': [],
@@ -228,6 +239,51 @@ describe('TODO_TOPICS', () => {
       'hrv',
     ]);
     expect(asks(byId('camera')).map((s) => s.id)).toContain('commit-landmarks');
+  });
+
+  describe('Claude coach (1.18.0, Checkpoint N)', () => {
+    const topic = byId('claude-coach');
+
+    it('is iPhone-only, titled as in the plan, not recurring, no decision steps', () => {
+      expect(topic.title).toBe('Claude coach');
+      expect(topic.checkpoint).toBe('Checkpoint N');
+      expect(topic.platform).toBe('native');
+      expect(topic.since).toBe('1.18.0');
+      expect(topic.recurring).toBeUndefined();
+      for (const s of asks(topic)) expect(s.setting, s.id).toBeUndefined();
+    });
+
+    it('auto steps first: the key saved (to its own screen), then 5 Claude answers', () => {
+      expect(topic.steps.slice(0, 2).map((s) => [s.id, s.kind, s.tryIt])).toEqual([
+        ['key-saved', 'auto', 'settings/claude'],
+        ['claude-answers', 'auto', 'coach'],
+      ]);
+      const [key, answers] = autos(topic);
+      expect(key?.detector).toBe('claudeKeySaved');
+      expect(key?.params).toBeUndefined();
+      expect(answers?.detector).toBe('claudeAnswers');
+    });
+
+    it('asks: like a person, wrong actions, the daily cost, anything sent you did not expect', () => {
+      expect(asks(topic).map((s) => [s.id, s.options.map((o) => o.id), s.note])).toEqual([
+        ['like-a-person', ['yes', 'mostly', 'no'], 'optional'],
+        ['wrong-action', ['no', 'yes'], 'optional'],
+        ['cost', ['fine', 'high', 'notLooked'], 'optional'],
+        ['unexpected', ['no', 'yes'], 'optional'],
+      ]);
+      expect(asks(topic).find((s) => s.id === 'cost')?.tryIt).toBe('settings/claude');
+      for (const s of asks(topic)) expect(s.multi, s.id).toBeUndefined();
+    });
+
+    it('never asks for the key here and never shows a key-like string', () => {
+      const text = strings(topic).join(' ');
+      expect(text).not.toMatch(/sk-ant|type your key|api key:/i);
+      expect(text).toMatch(/never in a chat/i);
+    });
+
+    it('says "you", never he or she', () => {
+      expect(strings(topic).join(' ')).not.toMatch(/\b(he|his|him|she|her|hers|wife|husband)\b/i);
+    });
   });
 
   describe('wrist and ears (1.17.0, Checkpoint L)', () => {
@@ -658,6 +714,11 @@ describe('TODO_TOPICS', () => {
     it('never asks for the Claude key: no note on the Claude decision', () => {
       const step = asks(byId('claude'))[0];
       expect(step?.note).toBe('none');
+      // 1.18.0: the key's own screen exists now; the step points there.
+      expect(step?.why).toBe(
+        'Your key goes in Settings > Coach > Claude coach. It is never asked for here.',
+      );
+      expect(step?.tryIt).toBe('settings/claude');
       expect(strings(byId('claude')).join(' ')).not.toMatch(/paste|type your key|api key:/i);
     });
   });

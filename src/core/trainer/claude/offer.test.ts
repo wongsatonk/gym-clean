@@ -7,6 +7,7 @@ import {
   claudeOutcomeOf,
   type ClaudeOfferInput,
   type ClaudeOfferOutcome,
+  type ClaudeOfferState,
 } from './offer';
 
 const TODAY = '2026-11-18';
@@ -16,6 +17,7 @@ const base = (over: Partial<ClaudeOfferInput> = {}): ClaudeOfferInput => ({
   offer: undefined,
   today: TODAY,
   phase: 'today',
+  claude: 'notSetUp',
   ...over,
 });
 const GENDERED = /\b(he|she|his|her|him|hers)\b/i;
@@ -100,6 +102,64 @@ describe('claudeOfferFor (M13c task 6c: when the explain card shows)', () => {
   });
 });
 
+describe('claudeOfferFor in slice 3: the Claude state (task 4b)', () => {
+  const STATES: readonly ClaudeOfferState[] = ['notSetUp', 'available', 'unavailable', 'notNative'];
+  const SKIP: Record<Exclude<ClaudeOfferState, 'notSetUp'>, string> = {
+    available: 'claudeReady',
+    unavailable: 'claudeUnavailable',
+    notNative: 'notNative',
+  };
+
+  it('shows only while Claude is not set up (iPhone app, off or no key)', () => {
+    for (const outcome of ['helpFallback', 'couldntDo', 'unavailable'] as const)
+      for (const claude of STATES) {
+        const want = claude === 'notSetUp' ? { show: true } : { show: false, why: SKIP[claude] };
+        expect(claudeOfferFor(base({ outcome, claude })), `${outcome} ${claude}`).toEqual(want);
+      }
+  });
+
+  it('a missing state reads as notSetUp (1.17.0 callers, until main passes it)', () => {
+    const old: ClaudeOfferInput = base();
+    delete old.claude;
+    expect(claudeOfferFor(old)).toEqual({ show: true });
+  });
+
+  it('the existing rules still hold in the one state that can show it', () => {
+    const c = { claude: 'notSetUp' } as const;
+    expect(claudeOfferFor(base({ ...c, phase: 'workout' }))).toEqual({
+      show: false,
+      why: 'midWorkout',
+    });
+    expect(claudeOfferFor(base({ ...c, claudeWanted: 'no' }))).toEqual({
+      show: false,
+      why: 'declined',
+    });
+    expect(claudeOfferFor(base({ ...c, offer: { lastShownDate: TODAY } }))).toEqual({
+      show: false,
+      why: 'shownToday',
+    });
+  });
+
+  it('red flag and a real answer still win over every Claude state', () => {
+    for (const claude of STATES) {
+      expect(claudeOfferFor(base({ outcome: 'redFlag', claude }))).toEqual({
+        show: false,
+        why: 'redFlag',
+      });
+      expect(claudeOfferFor(base({ outcome: 'answered', claude }))).toEqual({
+        show: false,
+        why: 'answered',
+      });
+    }
+  });
+
+  it('a set-up, unavailable or PWA Claude wins over mid-workout, no and shown today', () => {
+    const blocked = base({ phase: 'workout', claudeWanted: 'no', offer: { lastShownDate: TODAY } });
+    for (const claude of ['available', 'unavailable', 'notNative'] as const)
+      expect(claudeOfferFor({ ...blocked, claude })).toEqual({ show: false, why: SKIP[claude] });
+  });
+});
+
 describe('claudeOutcomeOf (a coach reply → outcome)', () => {
   const reply = (over: Partial<Parameters<typeof claudeOutcomeOf>[0]> = {}) => ({
     reply: 'Here is your week.',
@@ -135,12 +195,20 @@ describe('claudeOutcomeOf (a coach reply → outcome)', () => {
 });
 
 describe('CLAUDE_OFFER copy', () => {
+  it('slice 3: the button sets Claude up (Settings → Claude coach), the key note stays', () => {
+    expect(CLAUDE_OFFER.setUp).toBe('Set up Claude coach');
+    expect(CLAUDE_OFFER.keyNote).toBe("Your key isn't set up yet.");
+  });
+
+  it("keeps 1.16.0's wanted line only until the card moves to setUp (task 15b)", () => {
+    expect(CLAUDE_OFFER.wanted).toBe("Tell me when it's ready");
+  });
+
   it('has the title, the why line, the key note and the two actions', () => {
     expect(CLAUDE_OFFER.title).toBe('Claude could help with this');
     expect(CLAUDE_OFFER.keyNote).toBe("Your key isn't set up yet.");
     expect(CLAUDE_OFFER.sendsHead).toBe('What would be sent');
     expect(CLAUDE_OFFER.neverHead).toBe('Never sent');
-    expect(CLAUDE_OFFER.wanted).toBe("Tell me when it's ready");
     expect(CLAUDE_OFFER.dismiss).toBe('Not now');
     expect(CLAUDE_OFFER.why).toMatch(/Anthropic/);
     expect(CLAUDE_OFFER.why).toMatch(/Nothing is sent/);

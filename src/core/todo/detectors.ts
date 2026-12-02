@@ -47,6 +47,9 @@ export const FACT_COUNTS = [
   // M13b (Checkpoint K2).
   /** Working sets of a one-sided exercise logged on both sides (Next arm / Next leg used). */
   'oneSidedSets',
+  // M12 slice 3 (Checkpoint N).
+  /** Coach replies written by Claude (`source: 'claude'`). */
+  'claudeReplies',
 ] as const;
 
 /** The flags a facts snapshot carries. */
@@ -63,6 +66,11 @@ export const FACT_FLAGS = [
   'intakeDone',
   /** M12 slice 2: any reminder (session, missed day, Sunday recap) switched on. */
   'reminderOn',
+  /**
+   * M12 slice 3: a Claude key is saved on this phone (the bridge's `hasKey` boolean, passed in by
+   * the app; the key itself lives in the iPhone Keychain and never reaches JS).
+   */
+  'claudeKeySaved',
 ] as const;
 
 export type FactCount = (typeof FACT_COUNTS)[number];
@@ -135,6 +143,9 @@ export const detectors: Record<TodoDetectorId, Detector> = {
   checkInDone: atLeast('checkInsDone', 1),
   // M13b (Checkpoint K2): one set done right, then Next arm, then left.
   oneSidedSet: atLeast('oneSidedSets', 1),
+  // M12 slice 3 (Checkpoint N). Claude is iPhone-only; the facts are 0 / false on the web anyway.
+  claudeKeySaved: flag('claudeKeySaved'),
+  claudeAnswers: atLeast('claudeReplies', 5),
 };
 
 export const DETECTOR_IDS = Object.keys(detectors) as TodoDetectorId[];

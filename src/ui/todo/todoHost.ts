@@ -67,6 +67,8 @@ export type TodoHostDeps = {
   logError: (err: unknown) => void;
   /** Per-build id for the re-sign clock (default `__APP_VERSION__`). */
   buildId?: string | undefined;
+  /** M12 slice 3: the GymClaude bridge's `hasKey()` (never the key). iPhone app only. */
+  claudeKeySaved?: (() => Promise<boolean>) | undefined;
   /** Defaults: package.json version / short sha from the build. */
   release?: string | undefined;
   build?: string | undefined;
@@ -158,7 +160,16 @@ export function createTodoHost(deps: TodoHostDeps) {
   }
 
   async function refreshOnce(): Promise<void> {
-    const f = await gatherFacts(db, platform, now(), platform === 'native' ? { buildId } : {});
+    const claudeKeySaved =
+      platform === 'native' && deps.claudeKeySaved
+        ? await deps.claudeKeySaved().catch(() => false)
+        : false;
+    const f = await gatherFacts(
+      db,
+      platform,
+      now(),
+      platform === 'native' ? { buildId, ...(claudeKeySaved ? { claudeKeySaved } : {}) } : {},
+    );
     const stored = await listAnswers(db);
     const ticks = pendingAutoTicks(topics, stored, f, owner());
     if (ticks.length) await recordAutoTicks(db, ticks, now(), release);

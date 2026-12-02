@@ -6,6 +6,7 @@ import {
   SETTINGS_SEARCH_ITEMS,
   sectionFor,
   settingsSearchItems,
+  settingsRouteFor,
   settingsSectionFor,
 } from './settingsIndex';
 import { FakeEl, asFake, useFakeDom } from './testDom';
@@ -231,5 +232,38 @@ describe('SETTINGS_SEARCH_ITEMS', () => {
         expect(s, s).not.toMatch(/\b(he|she|his|her|him)\b/i);
       }
     }
+  });
+});
+
+describe('M12 slice 3 task 14b: Claude coach in search', () => {
+  it('"claude", "anthropic", "api key" find Claude coach (not Coach), which opens settings/claude', () => {
+    const index = buildSearchIndex(settingsSearchItems({ owner: false, native: true }));
+    const first = (q: string) => search(index, q)[0]?.id;
+    for (const q of ['claude', 'claude coach', 'anthropic', 'api key', 'sonnet'])
+      expect(first(q), q).toBe('claude');
+    expect(first('coach')).toBe('coach');
+    expect(SETTINGS_SEARCH_ITEMS.find((i) => i.id === 'coach')?.keywords).not.toContain('claude');
+    expect(settingsRouteFor('claude')).toBe('settings/claude');
+    // Its section is Coach (the screen that leads there), rendered in Settings.
+    expect(settingsSectionFor('claude', false)).toBe('coach');
+  });
+
+  it('iPhone app only: native false leaves it out; omitted keeps it', () => {
+    const web = settingsSearchItems({ owner: true, native: false }).map((i) => i.id);
+    expect(web).not.toContain('claude');
+    expect(web).toContain('coach');
+    expect(
+      search(buildSearchIndex(settingsSearchItems({ owner: true, native: false })), 'claude').map(
+        (h) => h.id,
+      ),
+    ).not.toContain('claude');
+    expect(settingsSearchItems({ owner: true }).map((i) => i.id)).toContain('claude');
+    expect(SETTINGS_SEARCH_ITEMS.filter((i) => i.nativeOnly).map((i) => i.id)).toEqual(['claude']);
+  });
+
+  it('the other items have no route (they scroll Settings)', () => {
+    for (const it of SETTINGS_SEARCH_ITEMS)
+      if (it.id !== 'claude') expect(settingsRouteFor(it.id), it.id).toBeNull();
+    expect(settingsRouteFor('nope')).toBeNull();
   });
 });

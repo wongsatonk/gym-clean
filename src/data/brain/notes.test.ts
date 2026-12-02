@@ -8,15 +8,22 @@ import {
   BRAIN_ERROR_CODES,
   BRAIN_UNAVAILABLE_REASONS,
   BrainError,
+  CLAUDE_STATUS,
+  CLAUDE_UNAVAILABLE_REASONS,
   ERROR_NOTE,
   UNAVAILABLE_COPY,
   brainErrorCode,
+  claudeNote,
+  coachClaudeNoteStore,
   coachNoteStore,
   errorNote,
+  isClaudeUnavailableReason,
   isUnavailableReason,
+  memoryClaudeNoteStore,
   memoryNoteStore,
   noteCopy,
   parseBrainNotes,
+  parseClaudeNotes,
 } from './notes';
 
 const REASONS: BrainUnavailableReason[] = [
@@ -32,6 +39,10 @@ const CODES: BrainErrorCode[] = [
   'unsupportedLanguage',
   'timeout',
   'other',
+  'auth',
+  'rateLimited',
+  'busy',
+  'offline',
 ];
 
 describe('brain note copy (data)', () => {
@@ -167,6 +178,75 @@ describe('brainNotes parsing and stores', () => {
         value: { brainNotes: { x: 1, modelNotReady: 9 } },
       });
       expect(await coachNoteStore(db).load()).toEqual({ modelNotReady: 9 });
+    });
+  });
+});
+
+describe('Claude notes (M12 slice 3 task 11)', () => {
+  it('a status line per Claude reason; the noKey and capReached notes name who answered', () => {
+    expect([...CLAUDE_UNAVAILABLE_REASONS].sort()).toEqual(
+      ['capReached', 'noKey', 'notNative', 'off', 'offline'].sort(),
+    );
+    for (const r of CLAUDE_UNAVAILABLE_REASONS) expect(CLAUDE_STATUS[r].length).toBeGreaterThan(5);
+    expect(claudeNote('noKey', 'apple')).toBe(
+      'Claude is on but has no key yet, so Apple Intelligence answered. Add it in Settings > Coach > Claude coach.',
+    );
+    expect(claudeNote('noKey', 'rules')).toBe(
+      'Claude is on but has no key yet, so quick replies answered. Add it in Settings > Coach > Claude coach.',
+    );
+    expect(claudeNote('capReached', 'apple')).toBe(
+      "Today's Claude limit is used up. Apple Intelligence answers until tomorrow.",
+    );
+    expect(claudeNote('capReached', 'rules')).toBe(
+      "Today's Claude limit is used up. Quick replies answer until tomorrow.",
+    );
+  });
+
+  it('Claude notes are in noteCopy and pass the copy check', () => {
+    const all = noteCopy();
+    for (const who of ['apple', 'rules'] as const) {
+      expect(all).toContain(claudeNote('noKey', who));
+      expect(all).toContain(claudeNote('capReached', who));
+    }
+    for (const line of all) expect(checkCopy(line).ok, line).toBe(true);
+  });
+
+  it('isClaudeUnavailableReason', () => {
+    expect(isClaudeUnavailableReason('capReached')).toBe(true);
+    expect(isClaudeUnavailableReason('modelNotReady')).toBe(false);
+  });
+
+  describe('coachClaudeNoteStore (settings row "coach" → claudeNotes)', () => {
+    let db: GymDb;
+    let n = 0;
+    beforeEach(async () => {
+      db = new GymDb(`claude-notes-${n++}`);
+      await db.open();
+    });
+    afterEach(async () => {
+      db.close();
+      await db.delete();
+    });
+
+    it('round trip, keeps the other coach fields, drops junk', async () => {
+      await db.settings.put({
+        key: COACH_UI_KEY,
+        value: { speakReplies: 'always', brainNotes: { modelNotReady: 3 } },
+      });
+      const store = coachClaudeNoteStore(db);
+      expect(await store.load()).toEqual({});
+      await store.save({ noKey: 7, capReachedDay: '2026-11-20' });
+      expect(await store.load()).toEqual({ noKey: 7, capReachedDay: '2026-11-20' });
+      const row = (await db.settings.get(COACH_UI_KEY))?.value as Record<string, unknown>;
+      expect(row.speakReplies).toBe('always');
+      expect(row.brainNotes).toEqual({ modelNotReady: 3 });
+      expect(parseClaudeNotes({ noKey: -1, capReachedDay: 'tomorrow', x: 1 })).toEqual({});
+    });
+
+    it('memoryClaudeNoteStore keeps copies', async () => {
+      const m = memoryClaudeNoteStore({ noKey: 1 });
+      await m.save({ capReachedDay: '2026-11-20' });
+      expect(await m.load()).toEqual({ capReachedDay: '2026-11-20' });
     });
   });
 });

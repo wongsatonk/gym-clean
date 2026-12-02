@@ -19,5 +19,6 @@ class AppViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(GymBrainPlugin()) // M12 slice 2: Apple's on-device model
         bridge?.registerPluginInstance(GymHeadMotionPlugin()) // M14: AirPods head motion
         bridge?.registerPluginInstance(GymWatchPlugin()) // M14: Apple Watch link
+        bridge?.registerPluginInstance(GymClaudePlugin()) // M12 slice 3: Claude coach, own key
     }
 }

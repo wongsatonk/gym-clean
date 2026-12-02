@@ -54,6 +54,9 @@ function render(p: Partial<BrainEvalProps> = {}) {
         onBack: () => log.push('back'),
         onRun: () => log.push('run'),
         onExport: () => log.push('export'),
+        onBrain: (b) => log.push(`brain:${b}`),
+        onConfirm: () => log.push('confirm'),
+        onCancelConfirm: () => log.push('cancel'),
       },
     ),
   );
@@ -182,5 +185,157 @@ describe('brainEvalScreen', () => {
     const { el } = render({ state: 'unavailable', reason: 'appleIntelligenceNotEnabled' });
     expect(at(el, 'data-eval-run')).toBeUndefined();
     expect(at(el, 'data-eval-unavailable')?.textContent).toBe('Apple Intelligence is off.');
+  });
+});
+
+describe('brainEvalScreen: brain picker (M12 slice 3 task 17)', () => {
+  const ESTIMATE = {
+    rows: 169,
+    modelRows: 26,
+    tokens: {
+      requests: 26,
+      inputTokens: 65_000,
+      outputTokens: 7_800,
+      cacheReadTokens: 52_000,
+      cacheWriteTokens: 26_000,
+    },
+    usd: 0.29,
+  };
+  const CLAUDE = { model: 'claude-sonnet-5-5' as const };
+
+  it('no `claude` prop: no picker (PWA / owner mode off), the Apple screen as before', () => {
+    const { el } = render();
+    expect(at(el, 'data-eval-brain')).toBeUndefined();
+    expect(el.textContent).toContain('Apple Intelligence');
+  });
+
+  it('picker: Apple / Claude as pressed buttons with a check (not colour alone); a tap picks', () => {
+    const { el, log } = render({ claude: CLAUDE });
+    const apple = at(el, 'data-eval-brain', 'apple');
+    const claude = at(el, 'data-eval-brain', 'claude');
+    expect(apple?.getAttribute('aria-pressed')).toBe('true');
+    expect(claude?.getAttribute('aria-pressed')).toBe('false');
+    expect(apple?.byTag('svg')).toHaveLength(1);
+    expect(claude?.byTag('svg')).toHaveLength(0);
+    expect(apple?.textContent).toBe('Apple');
+    expect(claude?.textContent).toBe('Claude Sonnet');
+    claude?.click();
+    apple?.click(); // already picked: no call
+    expect(log).toEqual(['brain:claude']);
+  });
+
+  it('Claude picked: its own intro (costs money, your key), Run, no Apple tokens line', () => {
+    const tokens = { instructions: 1, tools: 2, prompt: 3, contextSize: 4096 };
+    const { el, log } = render({ brain: 'claude', claude: CLAUDE, tokens });
+    expect(at(el, 'data-eval-brain', 'claude')?.getAttribute('aria-pressed')).toBe('true');
+    expect(el.textContent).toContain('your Anthropic key');
+    expect(el.textContent).toContain('cost');
+    expect(at(el, 'data-eval-tokens')).toBeUndefined();
+    at(el, 'data-eval-run')?.click();
+    expect(log).toEqual(['run']);
+    expect(at(el, 'data-eval-confirm')).toBeUndefined();
+  });
+
+  it('Claude cannot run (no key / not native): the reason, no Run', () => {
+    const noKey = render({ brain: 'claude', claude: { ...CLAUDE, reason: 'noKey' } });
+    expect(at(noKey.el, 'data-eval-run')).toBeUndefined();
+    expect(at(noKey.el, 'data-eval-unavailable')?.getAttribute('data-eval-unavailable')).toBe(
+      'noKey',
+    );
+    expect(at(noKey.el, 'data-eval-unavailable')?.textContent).toContain('Settings > Claude coach');
+    const pwa = render({ brain: 'claude', claude: { ...CLAUDE, reason: 'notNative' } });
+    expect(at(pwa.el, 'data-eval-unavailable')?.textContent).toContain('iPhone app');
+    // Apple's own unavailable state doesn't block a Claude run.
+    const appleOff = render({
+      state: 'unavailable',
+      reason: 'appleIntelligenceNotEnabled',
+      brain: 'claude',
+      claude: CLAUDE,
+    });
+    expect(at(appleOff.el, 'data-eval-run')).toBeDefined();
+    expect(at(appleOff.el, 'data-eval-unavailable')).toBeUndefined();
+  });
+
+  it('confirm: questions sent, the estimated cost, Run on Claude / Cancel; Run hidden', () => {
+    const { el, log } = render({
+      state: 'confirm',
+      brain: 'claude',
+      claude: { ...CLAUDE, estimate: ESTIMATE },
+    });
+    const box = at(el, 'data-eval-confirm-box');
+    expect(box?.getAttribute('role')).toBe('alertdialog');
+    expect(at(el, 'data-eval-run')).toBeUndefined();
+    // The intro steps aside so Run on Claude and Cancel fit on one 390×844 screen.
+    expect(el.textContent).not.toContain('your Anthropic key.');
+    expect(at(el, 'data-eval-estimate')?.textContent).toBe('about US$0.29');
+    expect(box?.textContent).toContain('26 of 169 questions');
+    expect(box?.textContent).toContain('Sonnet');
+    // The picker is locked while the confirm is open.
+    expect(at(el, 'data-eval-brain', 'apple')?.hasAttribute('disabled')).toBe(true);
+    expect(at(el, 'data-eval-confirm')?.textContent).toBe('Run on Claude');
+    expect(at(el, 'data-eval-cancel')?.textContent).toBe('Cancel');
+    at(el, 'data-eval-confirm')?.click();
+    at(el, 'data-eval-cancel')?.click();
+    expect(log).toEqual(['confirm', 'cancel']);
+    // Nothing goes to the model: still a confirm, with the plain words.
+    const none = render({
+      state: 'confirm',
+      brain: 'claude',
+      claude: { ...CLAUDE, estimate: { ...ESTIMATE, modelRows: 0, usd: 0 } },
+    });
+    expect(at(none.el, 'data-eval-estimate')?.textContent).toBe('US$0.00');
+  });
+
+  it('running on Claude: picker locked, Run disabled', () => {
+    const { el } = render({
+      state: 'running',
+      brain: 'claude',
+      claude: CLAUDE,
+      progress: { done: 3, total: 169 },
+    });
+    expect(at(el, 'data-eval-brain', 'claude')?.hasAttribute('disabled')).toBe(true);
+    expect(at(el, 'data-eval-run')?.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('Claude report: model, requests, tokens and cost vs the estimate; tokens per row', () => {
+    const rows: BrainEvalRow[] = ROWS.map((r, i) =>
+      i === 0 ? { ...r, tokensIn: 4200, tokensOut: 310 } : r,
+    );
+    const { el } = render({
+      state: 'done',
+      brain: 'claude',
+      claude: CLAUDE,
+      report: {
+        at: 1,
+        rows,
+        claude: {
+          model: 'claude-sonnet-5-5',
+          requests: 26,
+          inputTokens: 61_234,
+          outputTokens: 7_001,
+          cacheReadTokens: 50_000,
+          cacheWriteTokens: 25_500,
+          costUsd: 0.27,
+          estimateUsd: 0.29,
+        },
+      },
+    });
+    const sec = at(el, 'data-eval-claude');
+    expect(sec).toBeDefined();
+    expect(at(el, 'data-eval-stat', 'cost')?.textContent).toBe('about US$0.27Cost');
+    expect(at(el, 'data-eval-stat', 'requests')?.textContent).toBe('26Sent to Claude');
+    expect(at(el, 'data-eval-claude-tokens')?.textContent).toBe(
+      'Sonnet · tokens in 61,234 · out 7,001 · cache read 50,000 · cache write 25,500',
+    );
+    expect(at(el, 'data-eval-claude-estimate')?.textContent).toBe('Estimate was about US$0.29');
+    const r0 = el.find((e) => e.getAttribute('data-eval-row') === 'req-01')[0];
+    expect(r0?.textContent).toContain('Tokens 4,200 in · 310 out');
+    const r1 = el.find((e) => e.getAttribute('data-eval-row') === 'req-02')[0];
+    expect(r1?.textContent).not.toContain('Tokens');
+  });
+
+  it('an Apple report has no Claude section', () => {
+    const { el } = render({ state: 'done', report: { at: 1, rows: ROWS } });
+    expect(at(el, 'data-eval-claude')).toBeUndefined();
   });
 });

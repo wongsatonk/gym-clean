@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- Dev-only visual check for M12 slice 3 tasks 15–16 (Claude badge, fallback note, Ask Claude
+     instead, About's two privacy exceptions) with made-up data. Not part of the build or the app.
+     Open on the dev server: /src/ui/coach/coachClaude.harness.html?view=
+     claude-reply | fallback-note | ask-claude | about -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Coach Claude harness</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import '@fontsource/barlow-condensed/latin-700.css';
+      import './coach.css';
+      import { coachTabScreen } from './chat.ts';
+      import { tabBar } from '../tabBar.ts';
+      import { aboutScreen } from '../screens/about.ts';
+
+      const q = new URLSearchParams(location.search);
+      const view = q.get('view') ?? 'claude-reply';
+      const app = document.getElementById('app');
+      const log = (...a) => (window.harnessLog = [...(window.harnessLog ?? []), a.join(' ')]);
+      const T0 = new Date(2026, 11, 1, 18, 0).getTime();
+      let id = 1;
+      const m = (role, text, extra = {}) => ({
+        id: id++,
+        createdAt: T0 + id * 1000,
+        role,
+        text,
+        source: role === 'user' ? 'rules' : 'apple',
+        phase: 'today',
+        ...extra,
+      });
+      const actions = {
+        onText: (t) => log('text', t),
+        onChip: (c) => log('chip', c.id),
+        onArea: (a) => log('area', a),
+        onFollowUp: (i) => log('follow', i),
+        onApply: (i) => log('apply', i),
+        onDismiss: (i) => log('dismiss', i),
+        onClearChat: () => log('clear'),
+        onAskClaude: (i) => log('askClaude', i),
+      };
+      const chat = (messages, extra = {}) =>
+        app.replaceChildren(
+          coachTabScreen(
+            {
+              messages,
+              allowTyping: true,
+              showSource: true,
+              chips: [],
+              ...extra,
+            },
+            actions,
+            tabBar('coach', () => {}),
+          ),
+        );
+
+      if (view === 'claude-reply') {
+        chat(
+          [
+            m('user', 'My bench has been stuck at 60 kg for three weeks. What should I change?'),
+            m(
+              'coach',
+              'Three weeks at 60 kg is a normal plateau. Try 3 sets of 5 at 62.5 kg on Monday and keep your 8-rep sets at 57.5 kg on Thursday. Want me to set that up?',
+              { source: 'claude' },
+            ),
+          ],
+          { claudeAvailable: true, claudeOn: true },
+        );
+      } else if (view === 'fallback-note') {
+        chat(
+          [
+            m('user', 'How did my week go?'),
+            m('coach', 'You did 3 of 4 sessions and 52 sets. Thursday is still open.', {
+              source: 'apple',
+              note: 'No internet, so On-device AI answered.',
+            }),
+          ],
+          { claudeAvailable: false, claudeOn: true },
+        );
+      } else if (view === 'ask-claude') {
+        chat(
+          [
+            m('user', 'Can I do two short sessions today instead of one?'),
+            m(
+              'coach',
+              "I can't plan two sessions in one day yet. I can help with: moving a day, a shorter workout.",
+              { source: 'apple' },
+            ),
+          ],
+          { claudeAvailable: true, claudeOn: true },
+        );
+      } else if (view === 'about') {
+        app.replaceChildren(
+          aboutScreen(
+            { version: 'Version 1.18', owner: false },
+            { onBack: () => log('back'), onLicenses: () => log('licenses') },
+          ),
+        );
+      }
+    </script>
+  </body>
+</html>
