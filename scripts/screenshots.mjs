@@ -6176,7 +6176,7 @@ async function m12s3Phone(browser, { native = true, keySaved = false, apple = { 
     window.__gymBrain = brain;
     const GymBrain = {
       availability: () => { brain.availabilityCalls++; return Promise.resolve({ ...apple }); },
-      respond: (req) => { brain.requests.push(1); return Promise.resolve({ text: appleText, toolCalls: [], latencyMs: 420 }); },
+      respond: () => { brain.requests.push(1); return Promise.resolve({ text: appleText, toolCalls: [], latencyMs: 420 }); },
       prewarm: () => Promise.resolve({}),
       measure: () => Promise.resolve({ instructions: 1180, tools: 1420, prompt: 950, contextSize: 4096 }),
     };
